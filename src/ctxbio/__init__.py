@@ -1,15 +1,22 @@
 """CTXBio — scientific context integrity for model-agnostic research agents."""
 
-from .compiler import Compilation, IntegrityError, compile_scientific
+from .compiler import (
+    Compilation,
+    EvidenceBatch,
+    IntegrityError,
+    compile_batches,
+    compile_scientific,
+)
 from .io import example_ledger, load_ledger, save_checkpoint
 from .ledger import Ledger, ReviewTask
 from .schema import Claim, Notice, Population, Protocol, ResearchRun, Route
 
-__version__ = "0.1.0"
+__version__ = "0.2.0.dev0"
 
 __all__ = [
     "Claim",
     "Compilation",
+    "EvidenceBatch",
     "IntegrityError",
     "Ledger",
     "Notice",
@@ -18,6 +25,7 @@ __all__ = [
     "ResearchRun",
     "ReviewTask",
     "Route",
+    "compile_batches",
     "compile_scientific",
     "example_ledger",
     "load_ledger",

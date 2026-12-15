@@ -16,3 +16,7 @@ study.json
 updated.json
 day-7.json
 retraction_watch.csv
+
+# Local evaluation downloads
+studies.rda
+studies.csv

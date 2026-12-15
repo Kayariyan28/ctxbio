@@ -20,6 +20,19 @@ while a researcher reviews them.
 
 [Run the demo](#run-the-demo) · [Use your own data](#use-your-own-data) · [Guide](https://github.com/Kayariyan28/ctxbio/blob/main/docs/guide.md) · [CTXBioBench](#ctxbiobench) · [Whitepaper](https://github.com/Kayariyan28/ctxbio/blob/main/docs/whitepaper.md) · [Roadmap](https://github.com/Kayariyan28/ctxbio/blob/main/ROADMAP.md)
 
+## Real-data evaluation
+
+We checked 74,615 Crossref notice rows and compared the resulting holds with 2,300
+Europe PMC records. Matching both identifiers caught 1,048 of 1,300 records labeled
+retracted. **252 still needed a second source.** In a separate 48-study review,
+a 512-token handoff fit only three studies. Processing the review in 16 batches
+preserved all 48 estimates and variances.
+
+[Read the methods, failures and reproducible results](https://github.com/Kayariyan28/ctxbio/blob/main/benchmarks/field/README.md).
+The new identifier fields, Europe PMC import and exhaustive batching are in the development
+version. Install from a current checkout with `python -m pip install .` to try them.
+The PyPI 0.1.0 demo below still works.
+
 ## Why use CTXBio?
 
 Imagine a research agent compressing a week of notes into the next model call.
@@ -202,8 +215,8 @@ model memory or cache cannot be recalled automatically.
 
 Obtain an authorized local copy of the [Crossref Retraction Watch CSV](https://www.crossref.org/documentation/retrieve-metadata/retraction-watch/).
 With your own ledger, run `ctxbio review ledger.json --watch retraction_watch.csv --save reviewed.checkpoint.json`.
-The importer compares original paper DOIs, handles case and DOI URLs, and skips missing
-DOIs. It does not poll the network. Refresh the feed, record its version and rerun it after
+PyPI 0.1.0 matches original paper DOIs. The development version also supports original
+PubMed IDs and [local aliases](https://github.com/Kayariyan28/ctxbio/blob/main/docs/guide.md#refresh-sources-and-resume-safely). Both work offline. Refresh the feed, record its version and rerun it after
 adding papers. A reinstatement also needs review. A missing match cannot guarantee currency.
 
 Try the [small synthetic CSV](https://github.com/Kayariyan28/ctxbio/blob/main/examples/notices.csv)

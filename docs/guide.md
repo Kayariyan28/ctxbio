@@ -164,6 +164,38 @@ The reported objective is `used_tokens + risk_weight × omitted_risk + latency_w
 
 Token limits apply to the evidence block under the selected TokenCounter backend. Allow separately for prompts, tools and provider formatting. Check `tokenizer_backend` because the heuristic and proxy tokenizers can differ from actual model usage. An installed tiktoken may fetch public encoding tables on first use. Pre-cache them for disconnected runs. No evidence is submitted to a model or lookup service by CTXBio.
 
+### When every study must be reviewed
+
+The development build adds `compile_batches`. Install from this checkout with
+`python -m pip install .`. Use the function with a reviewed ledger whose entire contents
+are authorized for one destination. The synthetic example below uses the local route.
+
+```python
+import json
+from ctxbio import compile_batches, example_ledger
+
+ledger = example_ledger()
+pages = compile_batches(ledger, token_budget=2500, reserved_output_tokens=200)
+records = {}
+for page in pages:
+    # Send only page.text to the authorized recipient for this call.
+    for line in page.text.splitlines():
+        row = json.loads(line)
+        key = row["claim_id"]
+        assert records.setdefault(key, row) == row
+assert records.keys() == ledger.index().keys()
+```
+
+The compiler works from downstream claims toward their supporting records. Each batch
+includes required anchors, dependencies, live conflicts and relevant retry history.
+Order inside a batch is dependency-first. Shared inputs can appear repeatedly, so
+deduplicate by claim ID and review shared cohorts separately. The compiler returns
+all batches together. An unavailable record raises `IntegrityError`. An indivisible
+bundle that exceeds the remaining budget raises `BudgetExceededError`. An empty
+ledger yields no batches. The planner does not minimize call count. Allow for prompt
+overhead and verify the tokenizer before submitting text. Use the complete local
+data for statistical analysis, even when individual batches are sent to a model.
+
 ## Refresh sources and resume safely
 
 ```python
@@ -194,7 +226,38 @@ with open("retraction_watch.csv", encoding="utf-8-sig", newline="") as rows:
     state = state.import_watch(rows)
 ```
 
-The importer matches `OriginalPaperDOI` against known sources, normalizing DOI URLs, prefixes and case. It skips missing original DOIs. Reapply the feed when adding new sources. It treats corrections, retractions, expressions of concern and reinstatements as review events across versions. Imports are idempotent. Missing notices provide no guarantee of freshness. A reinstatement never silently cancels an earlier hold.
+Version 0.1.0 matches the original DOI. The development build also accepts
+`PMID:123` and standard PubMed URLs. Use a DOI as `source_id` with an optional
+positive integer `pubmed_id`. Alternatively use a PubMed source ID and supply
+`original_doi` as a bare DOI. Both aliases stay in the private checkpoint.
+The compiler always sends the chosen source ID through the scanner. The second
+form helps when a DOI's numeric suffix looks like contact information. Verify
+that both identifiers refer to the same work before linking them.
+
+The CSV needs `RetractionNature` and at least one of `OriginalPaperDOI` or
+`OriginalPaperPubMedID`. Zero, bare local numbers and notice identifiers are
+never used as original PubMed IDs. Distinct record IDs are preserved.
+Corrections, expressions of concern, retractions and reinstatements trigger
+review across versions. Rerun the import for new sources. Repeating the same
+feed is idempotent. No update automatically clears an earlier hold.
+
+Crossref can miss known records. The development build can also import downloaded
+[Europe PMC](https://europepmc.org/RestfulWebService) JSON search results in
+`lite` format. For each saved page use the following code.
+
+```python
+import json
+from pathlib import Path
+
+page = json.loads(Path("europe-pmc.json").read_text(encoding="utf-8"))
+state = state.import_europe_pmc(page["resultList"]["result"])
+```
+
+The adapter checks MED records with an explicit `Retracted Publication` type.
+It distinguishes the affected paper from a notice labeled `Retraction of Publication`.
+Other databases are ignored. Keep a record of query scope, pagination and retrieval
+date. Neither source proves that an unflagged paper is current. Keep original
+0.1.0 checkpoints for rollback. New snapshots include fields that 0.1.0 rejects.
 
 A review task lists its triggering notices and unaffected immediate inputs. Suspension does not assign a false truth value. After human appraisal, append new claims with fresh IDs, corrected source references and explicit new dependencies. Replace obsolete protocol requirements in a reviewed new ledger snapshot and retain the previous checkpoint. A source-wide hold still blocks new versions of the same DOI. A trusted reviewer must reconcile notices explicitly before re-enabling that source.
 

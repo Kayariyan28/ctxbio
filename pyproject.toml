@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ctxbio"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "Scientific context integrity for autonomous AI research agents. Preserve provenance, uncertainty, conflicting findings and reproducible research state across model calls."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -6,19 +6,41 @@ import csv
 import hashlib
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from graphlib import TopologicalSorter
 from typing import Literal
+from urllib.parse import unquote
 
 from pydantic import model_validator
 
-from .schema import Change, Claim, Notice, Protocol, Record, ResearchRun, Text
+from .schema import _PUBMED, Change, Claim, Notice, Protocol, Record, ResearchRun, Text
+
+_DOI_URL = re.compile(r"https?://(?:dx\.)?doi\.org/([^?#]+)(?:[?#].*)?", re.I)
 
 
 def _source(value: str) -> str:
-    """Treat DOI URLs, doi: prefixes and bare DOI names as aliases."""
-    name = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", value.strip(), flags=re.I)
+    """Match explicit bibliographic identifiers without guessing from local IDs."""
+    name = value.strip()
+    if pmid := _PUBMED.fullmatch(name):
+        return "PMID:" + pmid[1]
+    if url := _DOI_URL.fullmatch(name):
+        name = unquote(url[1], errors="strict")
+    else:
+        name = re.sub(r"^doi:\s*", "", name, flags=re.I)
+        # Legacy SICI strings in the feed mix literal and URL-escaped brackets.
+        # Preserve other literal percent sequences in bare DOI names.
+        name = re.sub("%3c", "<", name, flags=re.I)
+        name = re.sub("%3e", ">", name, flags=re.I)
     return name.casefold() if name.startswith("10.") and "/" in name else value
+
+
+def _identifiers(claim: Claim) -> list[str]:
+    sources = [_source(claim.source_id)]
+    if claim.pubmed_id:
+        sources.append(f"PMID:{claim.pubmed_id}")
+    if claim.original_doi:
+        sources.append(_source(claim.original_doi))
+    return sources
 
 
 class ReviewTask(Record):
@@ -133,23 +155,82 @@ class Ledger(Record):
         tasks: dict[str, ReviewTask] = {}
         for key in self.order():
             claim = index[key]
+            sources = _identifiers(claim)
             direct = [
                 n
-                for n in by_source[_source(claim.source_id)]
+                for source in dict.fromkeys(sources)
+                for n in by_source[source]
                 if n.source_version in (None, claim.source_version)
             ]
             upstream = [n for p in claim.depends_on if p in tasks for n in tasks[p].triggers]
             if direct or upstream:
+                # One feed row may arrive through DOI, PMID and several parents.
+                # Preserve distinct records even when the publisher reused a notice DOI.
+                unique: dict[Notice | tuple[str, Change, str], Notice] = {}
+                for n in direct + upstream:
+                    identity = (
+                        (n.watch_record_id, n.change, n.reference) if n.watch_record_id else n
+                    )
+                    unique.setdefault(identity, n)
                 tasks[key] = ReviewTask(
                     claim_id=key,
-                    triggers=tuple(dict.fromkeys(direct + upstream)),
+                    triggers=tuple(unique.values()),
                     unaffected_inputs=tuple(p for p in claim.depends_on if p not in tasks),
                     action="check_source" if direct else "reassess",
                 )
         return tuple(tasks.values())
 
+    def _source_map(self) -> dict[str, set[str]]:
+        targets: dict[str, set[str]] = defaultdict(set)
+        for c in self.claims:
+            source = _source(c.source_id)
+            for identifier in _identifiers(c):
+                targets[identifier].add(source)
+        return targets
+
+    @staticmethod
+    def _targets(targets: dict[str, set[str]], doi: str, pmid: str) -> list[str]:
+        keys: set[str] = set()
+        name = _source(doi.strip())
+        if name.startswith("10.") and "/" in name:
+            keys.update(targets.get(name, ()))
+        if re.fullmatch("[1-9][0-9]*", pmid.strip()):
+            keys.update(targets.get("PMID:" + pmid.strip(), ()))
+        return sorted(keys)
+
+    def import_europe_pmc(self, records: Iterable[Mapping[str, object]]) -> Ledger:
+        """Apply explicit 'Retracted Publication' flags from Europe PMC MED lite results."""
+        targets = self._source_map()
+        changes = []
+        for row in records:
+            if not isinstance(row, Mapping) or not isinstance(row.get("source"), str):
+                raise ValueError("invalid Europe PMC result")
+            if row["source"] != "MED":
+                continue
+            pmid, doi, types = row.get("id"), row.get("doi", ""), row.get("pubType")
+            if (
+                not isinstance(pmid, str)
+                or not re.fullmatch("[1-9][0-9]*", pmid)
+                or not isinstance(doi, str)
+                or not isinstance(types, str)
+                or not types.strip()
+            ):
+                raise ValueError("invalid Europe PMC MED lite result")
+            labels = {label.strip().casefold() for label in types.split(";")}
+            if "retracted publication" not in labels:
+                continue
+            for source in self._targets(targets, doi, pmid):
+                changes.append(
+                    Notice(
+                        source_id=source,
+                        change="retracted",
+                        reference=f"https://europepmc.org/article/MED/{pmid}",
+                    )
+                )
+        return self.update(*changes)
+
     def import_watch(self, lines: Iterable[str]) -> Ledger:
-        """Stream a local Crossref Retraction Watch CSV and match original paper DOIs."""
+        """Stream a local Crossref Retraction Watch CSV and match original DOIs and PMIDs."""
         kinds: dict[str, Change] = {
             "retraction": "retracted",
             "correction": "corrected",
@@ -157,23 +238,45 @@ class Ledger(Record):
             "reinstatement": "reinstated",
         }
         reader = csv.DictReader(lines, strict=True)
-        if not {"OriginalPaperDOI", "RetractionNature"}.issubset(reader.fieldnames or ()):
+        fields = list(reader.fieldnames or ())
+        if fields:
+            fields[0] = fields[0].removeprefix("\ufeff")
+        if len(fields) != len(set(fields)):
+            raise ValueError("duplicate Retraction Watch columns")
+        if "RetractionNature" not in fields or not {
+            "OriginalPaperDOI",
+            "OriginalPaperPubMedID",
+        }.intersection(fields):
             raise ValueError("missing Retraction Watch columns")
-        known = {_source(c.source_id) for c in self.claims}
+        reader.fieldnames = fields
+        targets = self._source_map()
         changes = []
         for row in reader:
             if None in row or None in row.values():
                 raise ValueError("malformed Retraction Watch row")
-            doi = _source(row["OriginalPaperDOI"].strip())
-            if not doi.startswith("10.") or "/" not in doi or doi not in known:
+            sources = self._targets(
+                targets, row.get("OriginalPaperDOI", ""), row.get("OriginalPaperPubMedID", "")
+            )
+            if not sources:
                 continue
             kind = kinds.get(row["RetractionNature"].strip().casefold())
             if kind is None:
                 raise ValueError("unrecognized Retraction Watch notice")
+            record = row.get("Record ID", "").strip() or row.get("RecordID", "").strip()
             ref = row.get("RetractionDOI", "").strip()
-            if not ref or ref.casefold() == "unavailable":
-                ref = row.get("Record ID", "").strip() or row.get("RecordID", "").strip() or doi
-            changes.append(Notice(source_id=doi, change=kind, reference=f"Retraction Watch/{ref}"))
+            if ref.casefold() == "unavailable":
+                ref = ""
+            if record:
+                ref = f"{ref} / record {record}" if ref else record
+            for source in sources:
+                changes.append(
+                    Notice(
+                        source_id=source,
+                        change=kind,
+                        reference=f"Retraction Watch/{ref or source}",
+                        watch_record_id=record or None,
+                    )
+                )
         return self.update(*changes)
 
     def checkpoint(self) -> str:

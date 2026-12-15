@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · 0.2.0.dev0
+
+- Crossref matching now handles original PubMed IDs, resolver URL parameters and legacy escaped DOI brackets. Keep distinct Retraction Watch record IDs when multiple notices share a DOI.
+- Use local identifier aliases to match both DOI and PMID without changing the routed source field. Import explicit Europe PMC MED retraction flags from offline search results.
+- Use `compile_batches` when a review must cover every ledger record. The existing one-call selector retains its prioritization policy.
+- [Field evaluation](benchmarks/field/README.md) includes the separately measured coverage gaps, both tokenizers and runnable comparisons.
+- Older checkpoints can be read. Keep the original if you need to return to 0.1.0 because new fields are unknown to that version. Reapplying a feed to old checkpoints may retain both a legacy DOI-only trigger and its more specific record reference.
+
 ## 0.1.0 · 2026-12-15
 
 First independent CTXBio release. The scientific records and ledger originated in the

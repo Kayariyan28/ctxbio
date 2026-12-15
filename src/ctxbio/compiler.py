@@ -170,15 +170,21 @@ class _Candidate:
     density: float
 
 
-def compile_scientific(
-    ledger: Ledger,
-    *,
-    token_budget: int,
-    reserved_output_tokens: int = 0,
-    model: str = "claude-sonnet-4.6",
-    route: Route = "local",
-) -> Compilation:
-    """Compile JSON Lines for one destination. Refuse unsafe mandatory compression."""
+@dataclass
+class _Plan:
+    state: Ledger
+    order: tuple[str, ...]
+    available: int
+    counter: TokenCounter
+    required: set[str]
+    links: dict[str, set[str]]
+    lines: dict[str, str]
+    reasons: dict[str, str]
+
+
+def _prepare(
+    ledger: Ledger, token_budget: int, reserved_output_tokens: int, model: str, route: Route
+) -> _Plan:
     request = _Request(route=route, budget=token_budget, reserved=reserved_output_tokens)
     if request.budget <= 0 or not 0 <= request.reserved <= request.budget:
         raise ValueError("invalid token budget or output reserve")
@@ -194,8 +200,7 @@ def compile_scientific(
     links = {k: peers[k].union(c.depends_on, history.get(k, ())) for k, c in index.items()}
     counter = TokenCounter(model)
     scanner = ContextScanner()
-    protocol = state.protocol
-    required = set(protocol.required_ids)
+    required = set(state.protocol.required_ids)
     reasons: dict[str, str] = {}
     lines: dict[str, str] = {}
     for key, claim in index.items():
@@ -211,6 +216,92 @@ def compile_scientific(
                 reasons[key] = "scanner_denied"
             else:
                 lines[key] = line
+
+    return _Plan(state, order, available, counter, required, links, lines, reasons)
+
+
+class EvidenceBatch(Record):
+    """One complete handoff in an exhaustive review. Only text goes to the recipient."""
+
+    text: str
+    included: tuple[str, ...]
+    used_tokens: int
+    tokenizer_backend: str
+    route: Route
+
+
+def compile_batches(
+    ledger: Ledger,
+    *,
+    token_budget: int,
+    reserved_output_tokens: int = 0,
+    model: str = "claude-sonnet-4.6",
+    route: Route = "local",
+) -> tuple[EvidenceBatch, ...]:
+    """Cover every record or refuse before returning any text.
+
+    Repeat mandatory records and supporting evidence as needed. Aggregate by
+    claim ID across batches to avoid counting repeated context as new findings.
+    """
+    plan = _prepare(ledger, token_budget, reserved_output_tokens, model, route)
+    if plan.reasons:
+        raise IntegrityError("complete review requires every record to be available for this route")
+    rank = {k: i for i, k in enumerate(plan.order)}
+    anchors = _closure(plan.required, plan.links)
+
+    def batch(keys: set[str]) -> EvidenceBatch:
+        ids = tuple(sorted(keys, key=rank.__getitem__))
+        text = "\n".join(plan.lines[k] for k in ids)
+        return EvidenceBatch(
+            text=text,
+            included=ids,
+            route=route,
+            tokenizer_backend=plan.counter.backend,
+            used_tokens=plan.counter.count(text),
+        )
+
+    pages = []
+    covered: set[str] = set()
+    current: EvidenceBatch | None = None
+    active = anchors
+    # Start at downstream roots so a long chain is considered as one unit,
+    # rather than repeatedly sending increasingly long prefixes of the chain.
+    parents = {p for c in plan.state.claims for p in c.depends_on}
+    roots = [c.claim_id for c in plan.state.claims if c.claim_id not in parents]
+    for key in roots:
+        if key in covered:
+            continue
+        group = _closure({key}, plan.links) | anchors
+        candidate = batch(active | group)
+        if candidate.used_tokens > plan.available and current is not None:
+            pages.append(current)
+            candidate = batch(group)
+        if candidate.used_tokens > plan.available:
+            raise BudgetExceededError(
+                f"complete review needs at least {candidate.used_tokens} tokens for one bundle, {plan.available} available"
+            )
+        current = candidate
+        active = set(candidate.included)
+        covered.update(group)
+    if current is not None:
+        pages.append(current)
+    return tuple(pages)
+
+
+def compile_scientific(
+    ledger: Ledger,
+    *,
+    token_budget: int,
+    reserved_output_tokens: int = 0,
+    model: str = "claude-sonnet-4.6",
+    route: Route = "local",
+) -> Compilation:
+    """Compile JSON Lines for one destination. Refuse unsafe mandatory compression."""
+    plan = _prepare(ledger, token_budget, reserved_output_tokens, model, route)
+    state, order, available, counter = plan.state, plan.order, plan.available, plan.counter
+    required, links, lines, reasons = plan.required, plan.links, plan.lines, plan.reasons
+    index = state.index()
+    protocol = state.protocol
 
     def render(keys: set[str]) -> str:
         return "\n".join(lines[k] for k in order if k in keys)
@@ -290,7 +381,7 @@ def compile_scientific(
         text=text,
         used_tokens=used,
         tokenizer_backend=counter.backend,
-        route=request.route,
+        route=route,
         included=tuple(k for k in order if k in selected),
         decisions=tuple((k, reasons[k]) for k in order),
         shared_cohorts=tuple((k, tuple(v)) for k, v in cohorts.items() if len(v) > 1),

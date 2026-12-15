@@ -1,0 +1,343 @@
+{
+  "protocol": "CTXBio field evaluation 1",
+  "release_0.1.0": {
+    "label_ingestion_check": {},
+    "feed_rows": 74615,
+    "unaddressable_rows": 5198,
+    "unique_primary_keys": 66295,
+    "primary_keys_held": 65551,
+    "primary_triggers": 68210,
+    "original_doi_rows": 68659,
+    "pmid_only_rows": 758,
+    "primary_keys_missed": {
+      "PMID": 730,
+      "doi": 14
+    },
+    "europe_pmc": {
+      "2010-retracted": {
+        "records": 300,
+        "has_doi": 287,
+        "doi_hold": 260,
+        "pmid_hold": 0,
+        "either_hold": 260,
+        "explicit_retraction": 260,
+        "single_record_hold": 260
+      },
+      "2020-comparison": {
+        "records": 1000,
+        "has_doi": 952,
+        "doi_hold": 0,
+        "pmid_hold": 0,
+        "either_hold": 0,
+        "explicit_retraction": 0,
+        "single_record_hold": 0
+      },
+      "2020-retracted": {
+        "records": 1000,
+        "has_doi": 981,
+        "doi_hold": 751,
+        "pmid_hold": 0,
+        "either_hold": 751,
+        "explicit_retraction": 750,
+        "single_record_hold": 751
+      }
+    }
+  },
+  "development": {
+    "label_ingestion_check": {
+      "pmid_projection": {
+        "pending_review": 1300,
+        "risk_selected": 1000
+      },
+      "additional_holds": 252,
+      "pending_after_replay": 1300,
+      "emitted_after_replay": 806,
+      "decisions": {
+        "pending_review": 1300,
+        "risk_selected": 806,
+        "scanner_denied": 194
+      }
+    },
+    "feed_rows": 74615,
+    "unaddressable_rows": 5198,
+    "unique_primary_keys": 66295,
+    "primary_keys_held": 66295,
+    "primary_triggers": 69417,
+    "original_doi_rows": 68659,
+    "pmid_only_rows": 758,
+    "primary_keys_missed": {},
+    "europe_pmc": {
+      "2010-retracted": {
+        "records": 300,
+        "has_doi": 287,
+        "doi_hold": 260,
+        "pmid_hold": 274,
+        "either_hold": 275,
+        "explicit_retraction": 275,
+        "single_record_hold": 275
+      },
+      "2020-comparison": {
+        "records": 1000,
+        "has_doi": 952,
+        "doi_hold": 0,
+        "pmid_hold": 0,
+        "either_hold": 0,
+        "explicit_retraction": 0,
+        "single_record_hold": 0
+      },
+      "2020-retracted": {
+        "records": 1000,
+        "has_doi": 981,
+        "doi_hold": 751,
+        "pmid_hold": 765,
+        "either_hold": 773,
+        "explicit_retraction": 772,
+        "single_record_hold": 773
+      }
+    }
+  },
+  "selection": [
+    {
+      "counter": "tiktoken",
+      "full": {
+        "n": 48,
+        "estimate": 0.165626,
+        "abs_error": 0.0,
+        "tokens": 6459
+      },
+      "budgets": {
+        "512": {
+          "selected": {
+            "n": 3,
+            "estimate": 0.249582,
+            "abs_error": 0.083955,
+            "tokens": 395
+          },
+          "ordered": {
+            "n": 3,
+            "estimate": -0.036207,
+            "abs_error": 0.201833,
+            "tokens": 401
+          },
+          "median_random_error": 0.104774,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 16,
+            "total_tokens": 6459,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "1024": {
+          "selected": {
+            "n": 7,
+            "estimate": 0.107804,
+            "abs_error": 0.057822,
+            "tokens": 927
+          },
+          "ordered": {
+            "n": 7,
+            "estimate": 0.047112,
+            "abs_error": 0.118514,
+            "tokens": 936
+          },
+          "median_random_error": 0.0708385,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 7,
+            "total_tokens": 6459,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "2048": {
+          "selected": {
+            "n": 15,
+            "estimate": 0.130448,
+            "abs_error": 0.035178,
+            "tokens": 1995
+          },
+          "ordered": {
+            "n": 15,
+            "estimate": 0.098191,
+            "abs_error": 0.067435,
+            "tokens": 2007
+          },
+          "median_random_error": 0.039432,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 4,
+            "total_tokens": 6459,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "4096": {
+          "selected": {
+            "n": 30,
+            "estimate": 0.178483,
+            "abs_error": 0.012857,
+            "tokens": 4010
+          },
+          "ordered": {
+            "n": 30,
+            "estimate": 0.131315,
+            "abs_error": 0.034311,
+            "tokens": 4043
+          },
+          "median_random_error": 0.022229,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 2,
+            "total_tokens": 6459,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "8192": {
+          "selected": {
+            "n": 48,
+            "estimate": 0.165626,
+            "abs_error": 0.0,
+            "tokens": 6459
+          },
+          "ordered": {
+            "n": 48,
+            "estimate": 0.165626,
+            "abs_error": 0.0,
+            "tokens": 6459
+          },
+          "median_random_error": 0.0,
+          "required": "complete",
+          "exhaustive": {
+            "calls": 1,
+            "total_tokens": 6459,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        }
+      }
+    },
+    {
+      "counter": "heuristic",
+      "full": {
+        "n": 48,
+        "estimate": 0.165626,
+        "abs_error": 0.0,
+        "tokens": 6447
+      },
+      "budgets": {
+        "512": {
+          "selected": {
+            "n": 3,
+            "estimate": 0.091698,
+            "abs_error": 0.073928,
+            "tokens": 397
+          },
+          "ordered": {
+            "n": 3,
+            "estimate": -0.036207,
+            "abs_error": 0.201833,
+            "tokens": 399
+          },
+          "median_random_error": 0.104774,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 16,
+            "total_tokens": 6449,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "1024": {
+          "selected": {
+            "n": 7,
+            "estimate": 0.093462,
+            "abs_error": 0.072164,
+            "tokens": 927
+          },
+          "ordered": {
+            "n": 7,
+            "estimate": 0.047112,
+            "abs_error": 0.118514,
+            "tokens": 933
+          },
+          "median_random_error": 0.0708385,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 7,
+            "total_tokens": 6449,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "2048": {
+          "selected": {
+            "n": 15,
+            "estimate": 0.15698,
+            "abs_error": 0.008646,
+            "tokens": 1988
+          },
+          "ordered": {
+            "n": 15,
+            "estimate": 0.098191,
+            "abs_error": 0.067435,
+            "tokens": 2000
+          },
+          "median_random_error": 0.039432,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 4,
+            "total_tokens": 6448,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "4096": {
+          "selected": {
+            "n": 30,
+            "estimate": 0.16119,
+            "abs_error": 0.004436,
+            "tokens": 3995
+          },
+          "ordered": {
+            "n": 30,
+            "estimate": 0.131315,
+            "abs_error": 0.034311,
+            "tokens": 4030
+          },
+          "median_random_error": 0.022229,
+          "required": "refused",
+          "exhaustive": {
+            "calls": 2,
+            "total_tokens": 6447,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        },
+        "8192": {
+          "selected": {
+            "n": 48,
+            "estimate": 0.165626,
+            "abs_error": 0.0,
+            "tokens": 6447
+          },
+          "ordered": {
+            "n": 48,
+            "estimate": 0.165626,
+            "abs_error": 0.0,
+            "tokens": 6447
+          },
+          "median_random_error": 0.0,
+          "required": "complete",
+          "exhaustive": {
+            "calls": 1,
+            "total_tokens": 6447,
+            "n": 48,
+            "estimate": 0.165626
+          }
+        }
+      }
+    }
+  ]
+}

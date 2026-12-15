@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+_PUBMED = re.compile(
+    r"(?:pmid:\s*|https?://pubmed\.ncbi\.nlm\.nih\.gov/)([1-9][0-9]*)/?(?:[?#].*)?", re.I
+)
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Version = Annotated[int, Field(strict=True, ge=1)]
 Route = Literal["local", "external", "agent"]
@@ -67,6 +71,8 @@ class Claim(Record):
     claim_id: Text
     source_id: Text
     source_version: Version
+    original_doi: Text | None = None
+    pubmed_id: Version | None = None  # Optional local alias for original-paper matching.
     kind: Literal["evidence", "hypothesis", "experiment", "result", "conclusion"] = "evidence"
     statement: Text | None = None
     population: Population | None = None
@@ -115,6 +121,17 @@ class Claim(Record):
 
     @model_validator(mode="after")
     def check_claim(self) -> Claim:
+        if (
+            self.pubmed_id
+            and (match := _PUBMED.fullmatch(self.source_id))
+            and match[1] != str(self.pubmed_id)
+        ):
+            raise ValueError("conflicting PubMed identifiers")
+        if self.original_doi and (
+            not _PUBMED.fullmatch(self.source_id)
+            or not re.fullmatch(r"10\.[0-9]+/\S+", self.original_doi)
+        ):
+            raise ValueError("original_doi requires a bare DOI and a PubMed source ID")
         if self.kind == "evidence":
             self.require_fields(("population", "study_design", "outcome", "uncertainty"))
         elif not self.statement:
@@ -153,6 +170,7 @@ class Notice(Record):
     source_version: Version | None = None
     change: Change
     reference: Text
+    watch_record_id: Text | None = None
 
 
 class ResearchRun(Record):
