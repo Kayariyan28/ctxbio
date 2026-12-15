@@ -43,12 +43,13 @@ refreshes the source feed. CTXBio cannot infer missing study details or validate
 
 ## Try a fictional investigation
 
-Install CTXBio in a virtual environment with Python 3.10+ and Git. Use an empty working
-directory so redirects do not replace existing files. From a local clone use
-`python -m pip install .` for the first step.
+Install [CTXBio from PyPI](https://pypi.org/project/ctxbio/) in a virtual environment with
+Python 3.10 or newer. Use an empty working directory so redirects do not replace existing files.
+If you already installed CTXBio from a local clone, skip the first command.
 
 ```bash
-python -m pip install "ctxbio @ git+https://github.com/Kayariyan28/ctxbio.git@v0.1.0"
+python -m pip install ctxbio
+ctxbio demo
 ctxbio example > study.json
 ctxbio compile study.json --budget 2000 --reserve 300 --route agent
 ctxbio example --retracted > updated.json

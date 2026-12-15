@@ -4,6 +4,7 @@
 
 # CTXBio
 
+[![PyPI](https://img.shields.io/pypi/v/ctxbio)](https://pypi.org/project/ctxbio/)
 [![Tests](https://github.com/Kayariyan28/ctxbio/actions/workflows/test.yml/badge.svg)](https://github.com/Kayariyan28/ctxbio/actions/workflows/test.yml)
 [![GitHub release](https://img.shields.io/github/v/release/Kayariyan28/ctxbio)](https://github.com/Kayariyan28/ctxbio/releases)
 [![Python](https://img.shields.io/badge/python-3.10–3.14-blue)](https://github.com/Kayariyan28/ctxbio/blob/main/pyproject.toml)
@@ -40,16 +41,19 @@ CTXBio does not extract papers, establish medical truth or certify that data is 
 
 ## Run the demo
 
-Use Python 3.10+ in a fresh virtual environment. Install from the GitHub release with Git.
+Use Python 3.10 or newer in a fresh virtual environment. Install [CTXBio from PyPI](https://pypi.org/project/ctxbio/) and run the built-in demo.
 
 ```bash
-python -m pip install "ctxbio @ git+https://github.com/Kayariyan28/ctxbio.git@v0.1.0"
+python -m pip install ctxbio
 ctxbio --version
 ctxbio demo
 ```
 
-From a cloned repository you can instead run `python -m pip install .`.
 If your shell cannot find the command, use `python -m ctxbio demo`.
+To reproduce the first release, run `python -m pip install ctxbio==0.1.0`.
+You can also install the [tagged source](https://github.com/Kayariyan28/ctxbio/releases/tag/v0.1.0)
+with `python -m pip install "ctxbio @ git+https://github.com/Kayariyan28/ctxbio.git@v0.1.0"`
+or run `python -m pip install .` inside a local clone.
 
 The demo uses the [bundled fictional study](https://github.com/Kayariyan28/ctxbio/blob/main/src/ctxbio/example.json).
 It restores a checkpoint in memory, applies a retraction and compiles a second handoff.
@@ -245,6 +249,9 @@ Use synthetic or approved data and read the [security guidance](https://github.c
 before integration. CTXBio is experimental research software.
 
 [Contributor guide](https://github.com/Kayariyan28/ctxbio/blob/main/CONTRIBUTING.md) · [Changelog](https://github.com/Kayariyan28/ctxbio/blob/main/CHANGELOG.md) · [Cite this software](https://github.com/Kayariyan28/ctxbio/blob/main/CITATION.cff) · [Report an issue](https://github.com/Kayariyan28/ctxbio/issues)
+
+For download statistics, search for `ctxbio` on [pepy.tech](https://pepy.tech/).
+New releases may take time to appear in the daily PyPI data.
 
 Built by **Karan Chandra Dey** at [K28 Design Lab](https://www.k28art.space).
 Powered by [CTXBudgeter](https://github.com/Kayariyan28/ctxbudgeter) for token counting,
