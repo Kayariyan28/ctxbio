@@ -6,7 +6,7 @@ can materially shift a pooled estimate. A single retraction feed leaves gaps.
 Neither should be the sole basis for a literature review.
 
 This is an engineering evaluation using public bibliographic metadata and published
-effect estimates. It compares PyPI 0.1.0 with 0.2.0.dev0. The changes were developed
+effect estimates. It compares CTXBio 0.1.0 with 0.2.0. The changes were developed
 on these data. No human review, model answering, clinical decisions or automated
 claim extraction were scored. [Machine-readable results](results.json).
 
@@ -18,7 +18,7 @@ DOI, using an original PMID only when the DOI was missing. It independently
 compared the expected (identifier, record ID) pairs against the actual review queue.
 The probes have placeholder statements and make no scientific claims.
 
-| Feed measure | PyPI 0.1.0 | Development |
+| Feed measure | PyPI 0.1.0 | 0.2.0 |
 |---|---:|---:|
 | Distinct original keys held, out of 66,295 | 65,551 | 66,295 |
 | Triggers retained, out of 69,417 addressable rows | 68,210 | 69,417 |
@@ -110,7 +110,7 @@ review any shared cohorts. Use the local complete dataset for statistical work.
 
 ## Reproduce
 
-Use a fresh checkout and an isolated environment. Reference versions were
+Use the [v0.2.0 checkout](https://github.com/Kayariyan28/ctxbio/tree/v0.2.0) and an isolated environment. Reference versions were
 Python 3.13.11, CTXBudgeter 0.4.1, Pydantic 2.14.4, tiktoken 0.14.0 and R 4.5.2.
 Run from the repository root. The evaluation scripts read local files only.
 The optional tokenizer may download its public encoding table on first use.
@@ -127,7 +127,7 @@ python -c 'import hashlib,pathlib; assert hashlib.sha256(pathlib.Path("studies.r
 Rscript --vanilla -e 'load("studies.rda"); d=dat.bangertdrowns2004; print(weighted.mean(d$yi, 1/d$vi),digits=13); write.csv(d,"studies.csv",row.names=FALSE)'
 python "$FIELD/notices.py" retraction_watch.csv "$FIELD/europe-pmc.csv"
 python "$FIELD/selection.py" studies.csv
-python -m pip install .
+python -m pip install ctxbio==0.2.0
 python "$FIELD/notices.py" retraction_watch.csv "$FIELD/europe-pmc.csv"
 python "$FIELD/selection.py" studies.csv
 python -m pip install tiktoken==0.14.0

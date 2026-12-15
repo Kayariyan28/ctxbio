@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · 0.2.0.dev0
+## 0.2.0 · 2026-12-15
 
 - Crossref matching now handles original PubMed IDs, resolver URL parameters and legacy escaped DOI brackets. Keep distinct Retraction Watch record IDs when multiple notices share a DOI.
 - Use local identifier aliases to match both DOI and PMID without changing the routed source field. Import explicit Europe PMC MED retraction flags from offline search results.

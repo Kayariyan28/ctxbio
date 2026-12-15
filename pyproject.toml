@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ctxbio"
-version = "0.2.0.dev0"
+version = "0.2.0"
 description = "Scientific context integrity for autonomous AI research agents. Preserve provenance, uncertainty, conflicting findings and reproducible research state across model calls."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,6 +36,7 @@ tiktoken = ["ctxbudgeter[tiktoken]>=0.4.1,<1"]
 ctxbio = "ctxbio.cli:app"
 
 [project.urls]
+"Field evaluation" = "https://github.com/Kayariyan28/ctxbio/blob/v0.2.0/benchmarks/field/README.md"
 Homepage = "https://github.com/Kayariyan28/ctxbio"
 Documentation = "https://github.com/Kayariyan28/ctxbio/blob/main/docs/guide.md"
 Repository = "https://github.com/Kayariyan28/ctxbio"

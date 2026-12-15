@@ -1,7 +1,9 @@
 # Roadmap
 
 The project maintains scientific context separately from CTXBudgeter's general context tooling.
-Version 0.1 covers curated evidence, conditional sharing, negative history, review holds and replay.
+Version 0.1 introduced curated evidence, conditional sharing, negative history, review holds and replay.
+[Version 0.2.0](CHANGELOG.md) adds DOI and PMID matching, offline Europe PMC updates and complete
+review batches. The [field evaluation](benchmarks/field/README.md) measures coverage and remaining gaps.
 
 | Proposed work | Acceptance criterion |
 |---|---|

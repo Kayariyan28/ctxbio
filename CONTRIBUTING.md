@@ -29,4 +29,4 @@ the wheel, source distribution and checksums to a GitHub release. Publication to
 manual workflow on main. Configure a trusted publisher for project `ctxbio`, owner `Kayariyan28`,
 repository `ctxbio`, workflow `publish.yml` and environment `pypi`. Require trusted approvers on
 the environment. Run the workflow with an existing version tag and verify a clean install.
-The download badge uses pepy.tech's PyPI statistics for this distribution.
+The downloads button links to the pepy.tech search page. Verify that a project page and badge work before linking to them directly.

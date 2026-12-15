@@ -48,7 +48,7 @@ Python 3.10 or newer. Use an empty working directory so redirects do not replace
 If you already installed CTXBio from a local clone, skip the first command.
 
 ```bash
-python -m pip install ctxbio
+python -m pip install --upgrade ctxbio
 ctxbio demo
 ctxbio example > study.json
 ctxbio compile study.json --budget 2000 --reserve 300 --route agent
@@ -166,8 +166,8 @@ Token limits apply to the evidence block under the selected TokenCounter backend
 
 ### When every study must be reviewed
 
-The development build adds `compile_batches`. Install from this checkout with
-`python -m pip install .`. Use the function with a reviewed ledger whose entire contents
+CTXBio 0.2.0 adds `compile_batches`. Install it with `python -m pip install --upgrade ctxbio`.
+Use the function with a reviewed ledger whose entire contents
 are authorized for one destination. The synthetic example below uses the local route.
 
 ```python
@@ -226,7 +226,7 @@ with open("retraction_watch.csv", encoding="utf-8-sig", newline="") as rows:
     state = state.import_watch(rows)
 ```
 
-Version 0.1.0 matches the original DOI. The development build also accepts
+Version 0.2.0 accepts original paper DOIs,
 `PMID:123` and standard PubMed URLs. Use a DOI as `source_id` with an optional
 positive integer `pubmed_id`. Alternatively use a PubMed source ID and supply
 `original_doi` as a bare DOI. Both aliases stay in the private checkpoint.
@@ -241,7 +241,7 @@ Corrections, expressions of concern, retractions and reinstatements trigger
 review across versions. Rerun the import for new sources. Repeating the same
 feed is idempotent. No update automatically clears an earlier hold.
 
-Crossref can miss known records. The development build can also import downloaded
+Crossref can miss known records. CTXBio 0.2.0 can also import downloaded
 [Europe PMC](https://europepmc.org/RestfulWebService) JSON search results in
 `lite` format. For each saved page use the following code.
 
