@@ -1,0 +1,37 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          - os: windows-latest
+            python: "3.12"
+          - os: macos-latest
+            python: "3.13"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[dev]"
+      - run: python -m pytest -q
+      - run: ctxbio demo
+      - run: ctxbio bench
+      - run: python examples/retraction.py
+      - run: python examples/replay.py
+      - if: matrix.python == '3.12' && runner.os == 'Linux'
+        run: |
+          ruff check src tests examples
+          mypy src
+          python -m build
+          twine check --strict dist/*
+          python -m pip install ".[tiktoken]"
+          python -m pytest -q
+          ctxbio bench

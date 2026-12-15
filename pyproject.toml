@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ctxbio"
+version = "0.1.0"
+description = "Scientific context integrity for autonomous AI research agents. Preserve provenance, uncertainty, conflicting findings and reproducible research state across model calls."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Karan Chandra Dey"}]
+keywords = ["research-agents", "evidence-synthesis", "biomedical-informatics", "agent-memory", "context-engineering", "reproducibility", "ctxbudgeter"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+  "Typing :: Typed",
+]
+dependencies = ["ctxbudgeter>=0.4.1,<1", "pydantic>=2.6,<3", "typer>=0.16,<1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.9", "mypy>=1.14", "build", "twine"]
+tiktoken = ["ctxbudgeter[tiktoken]>=0.4.1,<1"]
+
+[project.scripts]
+ctxbio = "ctxbio.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/Kayariyan28/ctxbio"
+Documentation = "https://github.com/Kayariyan28/ctxbio/blob/main/docs/guide.md"
+Repository = "https://github.com/Kayariyan28/ctxbio"
+Issues = "https://github.com/Kayariyan28/ctxbio/issues"
+Research = "https://github.com/Kayariyan28/ctxbio/blob/main/docs/whitepaper.md"
+Changelog = "https://github.com/Kayariyan28/ctxbio/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ctxbio"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/docs", "/examples", "/benchmarks", "/README.md", "/LICENSE", "/CITATION.cff", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/ROADMAP.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF"]
+ignore = ["B008","E501"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true

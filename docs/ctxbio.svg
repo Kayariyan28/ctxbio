@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="362" viewBox="0 0 1200 362" role="img" aria-labelledby="t d">
+  <title id="t">CTXBio · Scientific context integrity</title>
+  <desc id="d">After a trial is retracted, the secondary analysis and synthesis need review. The independent observation remains available.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#354145"/></pattern>
+    <marker id="arrow" refX="6" refY="4" markerWidth="9" markerHeight="9" orient="auto"><path d="M1 1L6 4L1 7" fill="none" stroke="#94a5a6" stroke-width="1.2"/></marker>
+  </defs>
+  <rect width="1200" height="362" rx="12" fill="#101a1d"/>
+  <rect x="574" y="22" width="598" height="315" fill="url(#grid)"/>
+  <g font-family="Arial,Helvetica,sans-serif">
+    <g transform="translate(54 52)" stroke="#c1f78d" fill="none" stroke-width="3">
+      <circle cx="10" cy="10" r="9"/><circle cx="27" cy="10" r="9"/><circle cx="18.5" cy="24" r="9"/>
+    </g>
+    <text x="105" y="75" font-family="monospace" font-size="15" letter-spacing="2" fill="#c1f78d">POWERED BY CTXBUDGETER</text>
+    <text x="49" y="187" font-size="103" font-weight="700" letter-spacing="-6" fill="#f8faf9">CTX<tspan fill="#c1f78d">Bio</tspan></text>
+    <text x="54" y="242" font-size="30" font-weight="500" fill="#f8faf9">Scientific context integrity</text>
+    <text x="54" y="281" font-size="30" fill="#a7bdbb">for AI research agents</text>
+    <g stroke="#94a5a6" stroke-width="2" fill="none" marker-end="url(#arrow)">
+      <path d="M767 92H868"/>
+      <path d="M1012 127V232"/>
+      <path d="M767 268H868"/>
+      <path d="M679 127V154Q679 179 704 179H896Q919 179 919 201V232"/>
+    </g>
+    <g stroke-width="1.5" fill="#101a1d">
+      <rect x="590" y="56" width="177" height="71" rx="6" stroke="#fb927c"/>
+      <rect x="877" y="56" width="273" height="71" rx="6" stroke="#ffcd80"/>
+      <rect x="590" y="233" width="177" height="71" rx="6" stroke="#c1f78d"/>
+      <rect x="877" y="233" width="273" height="71" rx="6" stroke="#ffcd80"/>
+    </g>
+    <g fill="#f8faf9" font-size="19" text-anchor="middle">
+      <text x="679" y="86">Trial</text><text x="1013" y="86">Secondary analysis</text>
+      <text x="679" y="263">Independent study</text><text x="1013" y="263">Synthesis</text>
+    </g>
+    <g font-family="monospace" font-size="14" text-anchor="middle" letter-spacing="1.3">
+      <text x="679" y="109" fill="#fb927c">RETRACTED</text><text x="1013" y="109" fill="#ffcd80">REVIEW</text>
+      <text x="679" y="286" fill="#c1f78d">AVAILABLE</text><text x="1013" y="286" fill="#ffcd80">REVIEW</text>
+    </g>
+  </g>
+</svg>

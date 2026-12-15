@@ -1,0 +1,156 @@
+"""Command line for CTXBio."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import typer
+
+from . import __version__
+
+app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    help="CTXBio · Preserve scientific evidence across agent handoffs.",
+)
+
+
+@app.callback(invoke_without_command=True)
+def root(ctx: typer.Context, version: bool = typer.Option(False, "--version")) -> None:
+    """Compile, review and replay scientific evidence."""
+    if version:
+        typer.echo("ctxbio " + __version__)
+        raise typer.Exit()
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+
+
+@app.command("example")
+def bio_example_cmd(
+    retracted: bool = typer.Option(False, "--retracted", help="Apply a fictional retraction."),
+) -> None:
+    """Print the bundled synthetic ledger as JSON for local experimentation."""
+    from . import example_ledger
+
+    typer.echo(example_ledger(retracted=retracted).model_dump_json(indent=2, exclude_none=True))
+
+
+@app.command("review")
+def bio_review_cmd(
+    ledger: Path = typer.Argument(..., help="Private ledger or CTXBio checkpoint."),
+    watch: Path | None = typer.Option(None, "--watch", help="Local Retraction Watch CSV."),
+    save: Path | None = typer.Option(None, "--save", help="New private checkpoint file."),
+    fail_on_hold: bool = typer.Option(
+        False, "--fail-on-hold", help="Exit 3 if a review is pending."
+    ),
+) -> None:
+    """Print a private review queue for researchers. Keep this output outside model context."""
+    import csv
+
+    from . import load_ledger, save_checkpoint
+
+    try:
+        state = load_ledger(ledger, watch=watch)
+        tasks = state.review_queue()
+        if save is not None:
+            save_checkpoint(state, save)
+    except FileExistsError:
+        typer.echo("Checkpoint already exists. Choose a new path.", err=True)
+        raise typer.Exit(code=2) from None
+    except (ValueError, OSError, csv.Error):
+        typer.echo(
+            "Cannot read CTXBio inputs or save checkpoint. Saving requires run metadata.", err=True
+        )
+        raise typer.Exit(code=2) from None
+    typer.echo(
+        json.dumps(
+            {
+                "claims": len(state.claims),
+                "pending": len(tasks),
+                "negative_results": [c.claim_id for c in state.negatives()],
+                "review_queue": [task.model_dump(mode="json") for task in tasks],
+            },
+            indent=2,
+        )
+    )
+    if fail_on_hold and tasks:
+        raise typer.Exit(code=3)
+
+
+@app.command("compile")
+def bio_compile_cmd(
+    ledger: Path = typer.Argument(..., help="Private ledger or CTXBio checkpoint."),
+    budget: int = typer.Option(..., "--budget", "-b"),
+    reserve: int = typer.Option(0, "--reserve"),
+    model: str = typer.Option("claude-sonnet-4.6", "--model", "-m"),
+    route: str = typer.Option("local", "--route", help="local, external or agent"),
+    watch: Path | None = typer.Option(None, "--watch", help="Local Retraction Watch CSV."),
+) -> None:
+    """Emit only authorized scientific JSON Lines. Input files remain unchanged."""
+    import csv
+    from typing import cast
+
+    from ctxbudgeter import BudgetExceededError
+
+    from . import IntegrityError, Route, compile_scientific, load_ledger
+
+    try:
+        state = load_ledger(ledger, watch=watch)
+        result = compile_scientific(
+            state,
+            token_budget=budget,
+            reserved_output_tokens=reserve,
+            model=model,
+            route=cast(Route, route),
+        )
+    except (BudgetExceededError, IntegrityError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
+    except (ValueError, OSError, csv.Error):
+        # Never echo validation details from a private ledger to a caller.
+        typer.echo("Invalid CTXBio input, route, budget or notice file.", err=True)
+        raise typer.Exit(code=2) from None
+    sys.stdout.write(result.text)
+
+
+@app.command("demo")
+def demo() -> None:
+    """Replay a fictional retraction locally, without writing files."""
+    from . import Ledger, compile_scientific, example_ledger
+
+    state = example_ledger()
+    before = compile_scientific(state, token_budget=2000, route="agent")
+    resumed = Ledger.restore(state.checkpoint()).update(*example_ledger(retracted=True).notices)
+    after = compile_scientific(resumed, token_budget=2000, route="agent")
+    typer.echo("CTXBio | Fictional study | Agent handoff")
+    typer.echo("Before    " + ", ".join(before.included))
+    for cohort, claims in before.shared_cohorts:
+        typer.echo(f"Cohort    {cohort} shared by {', '.join(claims)}")
+    typer.echo("Null      " + ", ".join(c.claim_id for c in state.negatives()))
+    typer.echo("Event     Trial retracted after checkpoint restore")
+    for task in resumed.review_queue():
+        typer.echo(f"Review    {task.claim_id} ({task.action})")
+    typer.echo("After     " + ", ".join(after.included))
+    typer.echo(f"Archive   {len(resumed.claims)} original records retained locally")
+
+
+@app.command("bench")
+def bench(
+    json_output: bool = typer.Option(False, "--json", help="Emit the full per-case report."),
+) -> None:
+    """Run the synthetic CTXBioBench regression suite. Exit 1 on failure."""
+    from .bench import run_benchmark
+
+    report = run_benchmark()
+    if json_output:
+        typer.echo(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        cases, gates = report["cases"], report["gates"]
+        typer.echo(f"CTXBioBench/1 | tokenizer: {report['tokenizer']}")
+        typer.echo(f"Scenarios passed: {sum(not c['failures'] for c in cases)}/{len(cases)}")
+        typer.echo(f"Integrity checks passed: {sum(gates.values())}/{len(gates)}")
+        typer.echo("Synthetic software checks only. Use --json for all results.")
+    if not report["passed"]:
+        raise typer.Exit(code=1)

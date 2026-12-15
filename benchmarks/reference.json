@@ -1,0 +1,264 @@
+{
+  "benchmark": "CTXBioBench/1",
+  "cases": [
+    {
+      "budget": 64,
+      "eligible": 4,
+      "failures": [],
+      "included": [],
+      "phase": "initial",
+      "route": "local",
+      "tokens": 0
+    },
+    {
+      "budget": 256,
+      "eligible": 4,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "initial",
+      "route": "local",
+      "tokens": 118
+    },
+    {
+      "budget": 512,
+      "eligible": 4,
+      "failures": [],
+      "included": [
+        "independent",
+        "secondary",
+        "trial"
+      ],
+      "phase": "initial",
+      "route": "local",
+      "tokens": 453
+    },
+    {
+      "budget": 2000,
+      "eligible": 4,
+      "failures": [],
+      "included": [
+        "independent",
+        "secondary",
+        "synthesis",
+        "trial"
+      ],
+      "phase": "initial",
+      "route": "local",
+      "tokens": 545
+    },
+    {
+      "budget": 64,
+      "eligible": 3,
+      "failures": [],
+      "included": [],
+      "phase": "initial",
+      "route": "agent",
+      "tokens": 0
+    },
+    {
+      "budget": 256,
+      "eligible": 3,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "initial",
+      "route": "agent",
+      "tokens": 118
+    },
+    {
+      "budget": 512,
+      "eligible": 3,
+      "failures": [],
+      "included": [
+        "independent",
+        "secondary",
+        "trial"
+      ],
+      "phase": "initial",
+      "route": "agent",
+      "tokens": 453
+    },
+    {
+      "budget": 2000,
+      "eligible": 3,
+      "failures": [],
+      "included": [
+        "independent",
+        "secondary",
+        "trial"
+      ],
+      "phase": "initial",
+      "route": "agent",
+      "tokens": 453
+    },
+    {
+      "budget": 64,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "initial",
+      "route": "external",
+      "tokens": 0
+    },
+    {
+      "budget": 256,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "initial",
+      "route": "external",
+      "tokens": 0
+    },
+    {
+      "budget": 512,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "initial",
+      "route": "external",
+      "tokens": 0
+    },
+    {
+      "budget": 2000,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "initial",
+      "route": "external",
+      "tokens": 0
+    },
+    {
+      "budget": 64,
+      "eligible": 1,
+      "failures": [],
+      "included": [],
+      "phase": "retracted",
+      "route": "local",
+      "tokens": 0
+    },
+    {
+      "budget": 256,
+      "eligible": 1,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "retracted",
+      "route": "local",
+      "tokens": 118
+    },
+    {
+      "budget": 512,
+      "eligible": 1,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "retracted",
+      "route": "local",
+      "tokens": 118
+    },
+    {
+      "budget": 2000,
+      "eligible": 1,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "retracted",
+      "route": "local",
+      "tokens": 118
+    },
+    {
+      "budget": 64,
+      "eligible": 1,
+      "failures": [],
+      "included": [],
+      "phase": "retracted",
+      "route": "agent",
+      "tokens": 0
+    },
+    {
+      "budget": 256,
+      "eligible": 1,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "retracted",
+      "route": "agent",
+      "tokens": 118
+    },
+    {
+      "budget": 512,
+      "eligible": 1,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "retracted",
+      "route": "agent",
+      "tokens": 118
+    },
+    {
+      "budget": 2000,
+      "eligible": 1,
+      "failures": [],
+      "included": [
+        "independent"
+      ],
+      "phase": "retracted",
+      "route": "agent",
+      "tokens": 118
+    },
+    {
+      "budget": 64,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "retracted",
+      "route": "external",
+      "tokens": 0
+    },
+    {
+      "budget": 256,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "retracted",
+      "route": "external",
+      "tokens": 0
+    },
+    {
+      "budget": 512,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "retracted",
+      "route": "external",
+      "tokens": 0
+    },
+    {
+      "budget": 2000,
+      "eligible": 0,
+      "failures": [],
+      "included": [],
+      "phase": "retracted",
+      "route": "external",
+      "tokens": 0
+    }
+  ],
+  "gates": {
+    "insufficient_budget": true,
+    "invalidated": true,
+    "negative_history": true,
+    "propagation": true,
+    "replay": true,
+    "unauthorized": true
+  },
+  "passed": true,
+  "tokenizer": "heuristic"
+}
