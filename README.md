@@ -4,7 +4,9 @@
 
 # CTXBio
 
-[![PyPI](https://img.shields.io/pypi/v/ctxbio)](https://pypi.org/project/ctxbio/)
+[![Install CTXBio from PyPI](https://img.shields.io/pypi/v/ctxbio?style=for-the-badge&logo=pypi&logoColor=white&label=PyPI&color=0073B7)](https://pypi.org/project/ctxbio/)
+[![Look up CTXBio downloads on pepy.tech](https://img.shields.io/badge/pepy.tech-Downloads-137C65?style=for-the-badge)](https://pepy.tech/ "Search for ctxbio to see PyPI download statistics")
+
 [![Tests](https://github.com/Kayariyan28/ctxbio/actions/workflows/test.yml/badge.svg)](https://github.com/Kayariyan28/ctxbio/actions/workflows/test.yml)
 [![GitHub release](https://img.shields.io/github/v/release/Kayariyan28/ctxbio)](https://github.com/Kayariyan28/ctxbio/releases)
 [![Python](https://img.shields.io/badge/python-3.10–3.14-blue)](https://github.com/Kayariyan28/ctxbio/blob/main/pyproject.toml)
