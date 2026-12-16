@@ -37,7 +37,7 @@ reproduces metafor's pooled estimates exactly after batching.
 | Living evidence invalidation | ⚠️ Offline CSV and Europe PMC import. No way to resolve a hold | ✅ Adds live Crossref `updated-by` and Europe PMC refresh, plus recorded resolutions | 3 / 3 retractions in each source, 0 false flags |
 | Negative-result memory | ✅ `negatives()`, `approach_id`, required `retry_reason` | ✅ Unchanged | Bench gate `negative_history` |
 | Contradiction-aware allocation | ⚠️ Correct for small groups. Large disagreeing groups became unsendable | ✅ Opposing representatives plus per-direction counts | BCG: 0 → 3 studies at 512 tokens, both directions shown |
-| Privacy-aware routing | ⚠️ Routes worked. The scanner blocked 8.9% of real CI statements and 100% of the real ledger | ✅ Science-aware masking. All 783 injected phone numbers, emails and card numbers were blocked | B: 70 → 1 false holds |
+| Privacy-aware routing | ⚠️ Routes worked. The scanner blocked 9.7% of real CI statements and 100% of the real ledger | ✅ Science-aware masking. All 901 injected phone numbers, emails and card numbers were blocked | B: 87 → 1 false holds |
 | Reproducibility checkpoints | ✅ SHA-256 envelope and run metadata | ✅ Adds resolutions and feed retrieval dates | Checkpoint round trip verified |
 | Constrained compiler, min C + λR + γL | ✅ Greedy with hard constraints and refusal | ✅ Adds a manifest within the budget. Batching 10× faster | 22,000 nodes in 5.6 s |
 | Cross-model continuity | ✅ Per-model tokenizer, model-agnostic JSONL | ✅ Unchanged | — |
@@ -69,9 +69,9 @@ and `twine check --strict` pass. Tests also pass on Python 3.10 against the buil
   - Five downstream nodes were held for reassessment. The hydroxychloroquine
     conclusion listed RECOVERY and Solidarity as unaffected inputs.
   - After recorded reviews, the revised conclusions compiled with no pending holds.
-- **Real effect estimates.** From 2,196 randomized-trial abstracts, 783 CI statements:
-  - False holds fell from 70 to 1. The one left is a drug code followed by a dose.
-  - Injected PII was blocked 783 of 783 times for each type.
+- **Real effect estimates.** From 2,196 randomized-trial abstracts, 901 CI statements (remeasured in 0.4.0):
+  - False holds fell from 87 to 1. The one left is a drug code followed by a dose.
+  - Injected PII was blocked 901 of 901 times for each type.
 - **Real meta-analyses.** BCG trials (13) and writing-to-learn studies (48):
   - The Python REML estimate matches metafor.
   - Batches return every estimate and variance exactly.
@@ -110,6 +110,16 @@ in 8.4% of meta-analyses it replicated.
 5. **Building a ledger one claim at a time is quadratic.** Validation repeats on
    every `append`: 1,500 single appends took 6 s. Batch the appends. A lighter
    append path is future work.
+
+## Update for 0.4.0: the five limits
+
+| Limit in 0.3.0 | What 0.4.0 does | Measured | Still open |
+|---|---|---|---|
+| Claim extraction is manual | `ctxbio extract`: a model drafts, code verifies quotes, numbers and significance, drafts stay unreviewed | On 529 double-annotated trial reports, the verifier accepted 98.8% of doctor-marked quotes and 99.84% of printed numbers, and caught 95.6% of altered decimals. Rules alone answered 52% of items | **Model accuracy is not yet measured.** The run needs Anthropic credentials (see the [extraction benchmark](../benchmarks/extraction/README.md)) |
+| No agent integration | `ctxbio mcp`: four read tools, two optional write tools, route fixed by the host, no tool to resolve reviews | A real stdio session in the tests. Unavailable IDs are returned without reasons | No hosted HTTP transport yet |
+| Disagreement shown, not weighed | `estimate`, `standard_error` and `measure` fields. Each call carries a REML `ctxbio_comparison` line over every sendable claim | Equals metafor at every budget on BCG and writing-to-learn. Refuses shared cohorts and mixed measures | Comparability and direction are still the curator's choice |
+| Notice coverage gaps | PubMed and OpenAlex added. Every lookup is recorded. `max_check_age_days` gate | Each of 5 sources flagged 3 / 3 retracted papers, with 0 false flags | Notices that no database has indexed yet remain invisible |
+| Quadratic appends | Incremental validation with a shared positional index | 22,000 single appends: 0.85 s, equal to building the ledger at once | — |
 
 ## To make the fixes public
 

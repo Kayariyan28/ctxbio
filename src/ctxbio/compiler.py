@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from ctxbudgeter import (
     BudgetExceededError,
@@ -18,6 +19,7 @@ from pydantic import StrictInt
 from .ledger import Ledger
 from .scan import findings
 from .schema import Claim, Record, Route
+from .stats import reml
 
 
 class IntegrityError(ValueError):
@@ -167,6 +169,9 @@ _FIELDS = {
     "inference",
     "effect_size",
     "uncertainty",
+    "estimate",
+    "standard_error",
+    "measure",
     "limitations",
     "follow_up",
     "method",
@@ -226,10 +231,100 @@ class _Plan:
     links: dict[str, set[str]]
     lines: dict[str, str]
     reasons: dict[str, str]
+    summaries: dict[str, str]
+
+    def extras(self, keys: set[str]) -> list[str]:
+        """Comparison summaries for every group with a selected member."""
+        index = self.state.index()
+        groups = {index[k].comparison_id for k in keys}
+        return [self.summaries[g] for g in sorted(self.summaries) if g in groups]
+
+
+def _summaries(index: dict[str, Claim], sendable: list[str]) -> dict[str, str]:
+    """Pool each comparison over every sendable claim, computed locally.
+
+    A recipient that sees three of 13 trials still receives the estimate from
+    all 13. Pooling is refused, with the reason, when claims share a cohort or
+    mix measures. Comparability remains the curator's judgment.
+    """
+    groups: dict[str, list[Claim]] = defaultdict(list)
+    for key in sendable:
+        c = index[key]
+        if c.comparison_id:
+            groups[c.comparison_id].append(c)
+    out = {}
+    for comparison, claims in groups.items():
+        numeric = [c for c in claims if c.estimate is not None and c.standard_error is not None]
+        if len(numeric) < 2:
+            continue
+        body: dict[str, object] = {
+            "comparison_id": comparison,
+            "k_sendable": len(claims),
+            "k_with_estimates": len(numeric),
+        }
+        measures = sorted({c.measure or "" for c in numeric})
+        cohorts = [c.cohort_id for c in numeric if c.cohort_id]
+        shared = sorted({x for x in cohorts if cohorts.count(x) > 1})
+        if len(measures) > 1:
+            body["not_pooled"] = "different measures: " + ", ".join(measures)
+        elif shared:
+            body["not_pooled"] = "claims share cohorts: " + ", ".join(shared)
+        else:
+            r = reml(
+                [c.estimate for c in numeric],  # type: ignore[misc]
+                [c.standard_error**2 for c in numeric],  # type: ignore[operator]
+            )
+            body |= {
+                "measure": measures[0],
+                "pooled_estimate": round(r["estimate"], 6),
+                "pooled_ci95": [round(r["ci_low"], 6), round(r["ci_high"], 6)],
+                "tau2": round(r["tau2"], 6),
+                "i2": round(r["i2"], 4),
+                "method": "random-effects REML over every sendable claim with an estimate",
+            }
+        body["note"] = "Computed locally from the ledger, not from this selection alone."
+        out[comparison] = json.dumps(
+            {"ctxbio_comparison": body}, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+    return out
+
+
+def _unverified(state: Ledger, as_of: str | None) -> dict[str, str]:
+    """Evidence no live source has confirmed recently enough, under the protocol gate."""
+    limit = state.protocol.max_check_age_days
+    if limit is None:
+        return {}
+    now = datetime.fromisoformat(as_of) if as_of else datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    coverage = state.coverage()
+    out = {}
+    for claim in state.claims:
+        if claim.kind != "evidence":
+            continue
+        seen = coverage.get(claim.claim_id)
+        if seen is None:
+            out[claim.claim_id] = "source_unverifiable"
+            continue
+        last = seen["last_confirmed"]
+        if last is None:
+            out[claim.claim_id] = "source_unverified"
+            continue
+        when = datetime.fromisoformat(str(last))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        if (now - when).total_seconds() > limit * 86400:
+            out[claim.claim_id] = "source_check_stale"
+    return out
 
 
 def _prepare(
-    ledger: Ledger, token_budget: int, reserved_output_tokens: int, model: str, route: Route
+    ledger: Ledger,
+    token_budget: int,
+    reserved_output_tokens: int,
+    model: str,
+    route: Route,
+    as_of: str | None = None,
 ) -> _Plan:
     request = _Request(route=route, budget=token_budget, reserved=reserved_output_tokens)
     if request.budget <= 0 or not 0 <= request.reserved <= request.budget:
@@ -240,8 +335,12 @@ def _prepare(
     order = state.order()
     held = state.held()
     reasons: dict[str, str] = dict(held)
+    stale = _unverified(state, as_of)
     for key, claim in index.items():
         if key in reasons:
+            continue
+        if key in stale:
+            reasons[key] = stale[key]
             continue
         if request.route not in claim.routes:
             reasons[key] = "route_denied"
@@ -269,7 +368,8 @@ def _prepare(
         else:
             lines[key] = line
 
-    return _Plan(state, order, available, counter, required, links, lines, reasons)
+    summaries = _summaries(index, [k for k in order if k in lines])
+    return _Plan(state, order, available, counter, required, links, lines, reasons, summaries)
 
 
 def _withheld(plan: _Plan) -> dict[str, str]:
@@ -337,6 +437,7 @@ def compile_batches(
     model: str = "claude-sonnet-4.6",
     route: Route = "local",
     skip_unavailable: bool = False,
+    as_of: str | None = None,
 ) -> tuple[EvidenceBatch, ...]:
     """Cover every record or refuse before returning any text.
 
@@ -345,7 +446,7 @@ def compile_batches(
     With ``skip_unavailable=True``, cover every record that can travel, for
     example after a retraction, and list the rest in each batch's ``withheld``.
     """
-    plan = _prepare(ledger, token_budget, reserved_output_tokens, model, route)
+    plan = _prepare(ledger, token_budget, reserved_output_tokens, model, route, as_of)
     blocked = _withheld(plan)
     if blocked and not skip_unavailable:
         raise IntegrityError("complete review requires every record to be available for this route")
@@ -357,7 +458,7 @@ def compile_batches(
 
     def batch(keys: set[str]) -> EvidenceBatch:
         ids = tuple(sorted(keys, key=rank.__getitem__))
-        text = "\n".join(plan.lines[k] for k in ids)
+        text = "\n".join([*(plan.lines[k] for k in ids), *plan.extras(keys)])
         return EvidenceBatch(
             text=text,
             included=ids,
@@ -370,9 +471,12 @@ def compile_batches(
     # Counting the whole growing batch for every root is quadratic. Estimate from
     # per-line counts and recount exactly only near the limit or at a page break.
     costs = {k: plan.counter.count(line + "\n") for k, line in plan.lines.items()}
+    extra = {g: plan.counter.count(line + "\n") for g, line in plan.summaries.items()}
+    index = plan.state.index()
 
     def size(keys: set[str]) -> int:
-        estimate = sum(costs[k] for k in keys)
+        groups = {index[k].comparison_id for k in keys}
+        estimate = sum(costs[k] for k in keys) + sum(v for g, v in extra.items() if g in groups)
         if estimate + 2 * len(keys) + 8 <= plan.available:
             return estimate
         return batch(keys).used_tokens
@@ -416,21 +520,23 @@ def compile_scientific(
     model: str = "claude-sonnet-4.6",
     route: Route = "local",
     manifest: bool = False,
+    as_of: str | None = None,
 ) -> Compilation:
     """Compile JSON Lines for one destination. Refuse unsafe mandatory compression.
 
     With ``manifest=True`` a final ``ctxbio_manifest`` line tells the recipient
     which authorized records were left out and how many were withheld, so an
-    incomplete handoff is never mistaken for all of the evidence.
+    incomplete handoff is never mistaken for all of the evidence. ``as_of``
+    (ISO time) fixes the clock for ``Protocol.max_check_age_days``.
     """
-    plan = _prepare(ledger, token_budget, reserved_output_tokens, model, route)
+    plan = _prepare(ledger, token_budget, reserved_output_tokens, model, route, as_of)
     state, order, available, counter = plan.state, plan.order, plan.available, plan.counter
     required, links, lines, reasons = plan.required, plan.links, plan.lines, plan.reasons
     index = state.index()
     protocol = state.protocol
 
     def render(keys: set[str]) -> str:
-        body = "\n".join(lines[k] for k in order if k in keys)
+        body = "\n".join([*(lines[k] for k in order if k in keys), *plan.extras(keys)])
         if not manifest:
             return body
         note = _manifest(plan, keys, reasons)

@@ -153,7 +153,7 @@ Compile again for every destination, after any change to the ledger, and before 
 - Record hypotheses, experiments, results and conclusions as distinct nodes with statements. Results and conclusions need upstream IDs in `depends_on`. The graph rejects unknown references, duplicate IDs and dependency cycles.
 - Assign a shared `cohort_id` when participant reuse is known. The output warns against counting those records independently. The local audit groups selected IDs by repeated cohort. CTXBio neither infers overlap from text nor calculates pooled effects.
 - Connect conflicting findings with `contradicts` in either direction. An explicit link always travels both ways. Assign the same `comparison_id` only to results that merit joint interpretation. When directions differ within the group, each claim brings the strongest sendable claim of every other direction: the highest `omission_risk`, then the largest sample, then the claim ID. Each line reports the count per direction in `comparison_directions`. Set `Protocol(conflict_policy="all")` to make the whole disagreeing group indivisible instead, as in 0.2.0. This is a conservative display rule. A null and a positive estimate may be statistically compatible.
-- Append records in the order learned with `state = state.append(claim)`. Give every experiment a stable `approach_id`. A later experiment using the same ID after a failed, null, negative or rejected finding needs a nonempty `retry_reason`. Results inherit approach IDs from their directly linked experiments. Use `state.negatives(approach_id)` for local history. An included retry brings prior live negative findings with it. Rejected records describe history and retain their status.
+- Append records in the order learned with `state = state.append(claim)`. An append validates only the new claims, so 10,000 single appends take under a second. Compilation and checkpoint restore still revalidate the whole graph. Give every experiment a stable `approach_id`. A later experiment using the same ID after a failed, null, negative or rejected finding needs a nonempty `retry_reason`. Results inherit approach IDs from their directly linked experiments. Use `state.negatives(approach_id)` for local history. An included retry brings prior live negative findings with it. Rejected records describe history and retain their status.
 
 ### Allocate context
 
@@ -213,7 +213,74 @@ authorized and scanned for this route. Pending reviews, exclusions, denied route
 and scanner holds appear only as counts. The manifest counts toward the token
 budget. Without `manifest=True`, the output is unchanged from 0.2.0.
 
-## Refresh sources and resume safely
+## Draft claims from abstracts
+
+Writing claims by hand does not scale past a few dozen papers. `ctxbio.extract`
+asks a model to draft them and then checks every draft in code.
+
+```bash
+python -m pip install "ctxbio[extract]"
+ant auth login                      # or set ANTHROPIC_API_KEY
+ctxbio extract --pmid 33031652 --pmid 32678530 --out drafts.json \
+    --into review.checkpoint.json --save review-2.checkpoint.json
+```
+
+The model (default `claude-opus-5-5`) returns one structured record per reported
+comparison. It copies numbers and a supporting quote exactly as printed and never
+calculates. Code then rejects any draft whose quote is not verbatim in the abstract,
+whose estimate, confidence limits, sample size or ages are not printed there,
+whose stated significance contradicts its 95% interval, or whose direction
+contradicts its point estimate. Code also computes `estimate` and `standard_error`
+on the analysis scale (log for ratios) from the copied interval.
+
+Verified drafts become claims with `evidence_status="unreviewed"` and
+`routes=("local",)`. No agent sees them until a researcher reviews them and grants
+a route. Rejected drafts stay in `drafts.json` with their problems. Server-side
+refusal fallbacks are on, because biomedical text can trigger a model's safety
+screening. `result_direction` describes the outcome under the intervention:
+`positive` means it increased and `negative` that it decreased, whether or not
+that is a benefit.
+
+In Python, `draft_claims(abstract, source_id=..., pubmed_id=...)` returns `Draft`
+objects with `.accepted`, `.problems` and `.claim`. Pass `comparisons=` to verify
+saved model output again without a new call. The
+[extraction benchmark](../benchmarks/extraction/README.md) scores this against
+double-annotated trial reports.
+
+## Pool a comparison locally
+
+Give comparable claims a numeric `estimate`, `standard_error` and `measure`
+(use `ctxbio.stats.from_ci(1.09, 0.97, 1.23, ratio=True)` for a reported ratio
+and interval). Every compilation that sends any member of a `comparison_id` also
+sends one `ctxbio_comparison` line. That line holds a random-effects REML estimate,
+a 95% interval, τ² and I², computed from every sendable claim with an estimate,
+not only those that fit. Pooling is refused, and the line says why, when claims
+share a `cohort_id` or use different measures. The estimator matches metafor.
+
+## Connect an agent over MCP
+
+```bash
+python -m pip install "ctxbio[mcp]"
+claude mcp add ctxbio -- ctxbio mcp review.checkpoint.json --route agent --max-budget 16000
+```
+
+Any MCP client works, including LangGraph through `langchain-mcp-adapters` and
+LlamaIndex through `llama-index-tools-mcp`.
+
+| Tool | What it does |
+|---|---|
+| `compile_evidence(token_budget, manifest=True)` | The evidence this route may see, with manifest and comparison summaries |
+| `get_records(claim_ids, token_budget)` | Records named in a manifest, with the dependencies and conflicts they need |
+| `review_status()` | Holds, exclusions and sources no database has confirmed, for this route only |
+| `negative_results(approach_id=None)` | Null, negative, failed or rejected results |
+| `propose_claim(claim)` | Only with `--allow-append`. Stored as unreviewed in a new checkpoint |
+| `refresh_sources()` | Only with `--allow-refresh`. Queries the four notice sources |
+
+The host fixes the route and the budget ceiling when it starts the server. No
+tool accepts a route, and no tool resolves a review. Unavailable IDs come back
+without a reason, so the reply cannot reveal private records.
+
+
 
 ```python
 from ctxbio import Ledger, Notice, example_ledger
@@ -293,8 +360,19 @@ does the same from the command line and always writes a new checkpoint.
 
 ### Refresh from live sources
 
-`ctxbio refresh FILE --save NEW` queries Crossref's `updated-by` metadata and
-Europe PMC. It sends only the DOIs and PubMed IDs listed by `--dry-run`.
+`ctxbio refresh FILE --save NEW` queries four sources: Crossref's `updated-by`
+metadata, Europe PMC, PubMed and OpenAlex. Use `--source` to choose. PubMed reads the
+`Retracted Publication` type and the linked retraction, erratum, expression-of-concern,
+update and republication records, so papers without a DOI are covered. OpenAlex
+reads `is_retracted`. The command sends only the DOIs and PubMed IDs listed by `--dry-run`.
+
+Each lookup is stored as a `SourceCheck`: the identifier, the source, the time and
+whether the source knows the paper. A source that failed records nothing.
+`ledger.coverage()` and `ctxbio review` list claims that no source has confirmed.
+Set `Protocol(max_check_age_days=30)` to withhold evidence that no source has
+confirmed within 30 days (`source_unverified`, `source_check_stale`). Evidence
+without a DOI or PMID is then withheld as `source_unverifiable`. Pass `as_of=` to
+`compile_scientific` for a reproducible clock.
 Crossref types map conservatively: retraction, withdrawal, removal and partial
 retraction hold as `retracted`. Correction, erratum, corrigendum, addendum and
 clarification hold as `corrected`. An expression of concern holds as `concern`,

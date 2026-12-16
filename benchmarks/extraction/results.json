@@ -1,0 +1,45 @@
+{
+  "dataset": "Evidence Inference 2.0 test split",
+  "gold": {
+    "prompts_with_two_or_more_annotators": 1013,
+    "annotators_agree": 1010,
+    "agreement_rate": 0.997,
+    "gold_with_evidence_in_abstract": 566,
+    "usable_with_retrieved_abstract": 529,
+    "sample": 529
+  },
+  "label_counts": {
+    "significantly decreased": 156,
+    "no significant difference": 178,
+    "significantly increased": 195
+  },
+  "rules": {
+    "items": 529,
+    "answered": 276,
+    "accuracy": 0.4272,
+    "accuracy_when_answered": 0.8188,
+    "macro_f1": 0.5571
+  },
+  "verifier_on_real_evidence": {
+    "counts": {
+      "quotes": [
+        825,
+        835
+      ],
+      "numbers": [
+        3177,
+        3182
+      ],
+      "changes": [
+        2158,
+        2258
+      ]
+    },
+    "doctor_quotes_checked": 835,
+    "accepted_verbatim": 0.988,
+    "numbers_in_doctor_quotes": 3182,
+    "numbers_accepted": 0.9984,
+    "decimals_changed_by_one_last_digit": 2258,
+    "changes_caught": 0.9557
+  }
+}

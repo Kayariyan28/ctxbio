@@ -22,23 +22,27 @@ while a researcher reviews them.
 
 [Run the demo](#run-the-demo) · [Batch a review](#batch-a-review) · [Resolve a review](#resolve-a-review) · [Refresh live sources](#refresh-from-live-sources) · [Real-data results](#real-data-results) · [Limitations](#limitations) · [Guide](https://github.com/Kayariyan28/ctxbio/blob/main/docs/guide.md) · [CTXBioBench](#ctxbiobench) · [Whitepaper](https://github.com/Kayariyan28/ctxbio/blob/main/docs/whitepaper.md) · [Roadmap](https://github.com/Kayariyan28/ctxbio/blob/main/ROADMAP.md)
 
-## What's new in 0.3.0
+## What's new in 0.4.0
 
-**Real papers now reach the model.** CTXBio 0.2.0 sent **none** of the 13 records
-in a ledger built from published COVID-19 and PREDIMED papers. Its privacy scanner
-read DOIs and confidence intervals such as `HR 1.335, 95% CI 1.223-1.457` as phone
-numbers. 0.3.0 sends all 13. On 783 confidence-interval statements from 2,196
-randomized-trial abstracts, false holds fell from 8.9% to 0.13%. Injected phone
-numbers, emails and card numbers were still blocked in 783 of 783 cases.
-[Read the real-data evaluation](https://github.com/Kayariyan28/ctxbio/blob/main/benchmarks/real/README.md).
+**From hand-written JSON to an agent workflow.** 0.4.0 addresses the five limits
+named in the [0.3.0 audit](https://github.com/Kayariyan28/ctxbio/blob/main/docs/audit-0.3.0.md).
 
-- **Disagreement scales.** Each conflicting claim now travels with the strongest claim of every opposing direction, plus the full count, such as `{"null": 5, "positive": 8}`. A 13-trial meta-analysis whose studies disagree fits in 3 records at 512 tokens. In 0.2.0 it could not be sent at all below 4,096 tokens. Set `Protocol(conflict_policy="all")` to keep the old behaviour.
-- **Omission is never silent.** `compile_scientific(..., manifest=True)` or `ctxbio compile --manifest` appends one line. It names the authorized records left out and counts the records withheld.
-- **Holds can be resolved.** A researcher can clear or exclude a held claim with `resolve_claim()` or `ctxbio resolve`, with a reviewer and a rationale. Descendants still need their own review. A new notice holds the claim again.
-- **Live source refresh.** `ctxbio refresh` queries Crossref (`updated-by`, including Retraction Watch) and Europe PMC. It sends only DOIs and PubMed IDs. `--dry-run` shows exactly what would be sent.
-- **Complete reviews after a retraction.** `compile_batches(..., skip_unavailable=True)` and `ctxbio batches` cover every record that can still travel and report the rest. A complete review of 22,000 nodes now takes 5.6 s instead of 57 s.
+- **Claims drafted by a model, checked by code.** `ctxbio extract --pmid ...` fetches abstracts and asks `claude-opus-5-5` for structured comparisons. Code then rejects any draft whose quote is not verbatim in the abstract, whose numbers are not printed there, or whose significance contradicts its confidence interval. On double-annotated trial reports, the verifier accepted 98.8% of the evidence quotes doctors marked and 99.84% of printed numbers, and caught 95.6% of altered decimals. Verified drafts enter the ledger as `unreviewed` and local-only. [Extraction benchmark](https://github.com/Kayariyan28/ctxbio/blob/main/benchmarks/extraction/README.md)
+- **An MCP server for existing agents.** `ctxbio mcp ledger.json --route agent` works with Claude Code, Claude Desktop, LangGraph and LlamaIndex. The host fixes the route and the budget, and no tool can resolve a review.
+- **Disagreement is weighed.** Add `estimate` and `standard_error` to comparable claims. Every handoff then carries a REML pooled estimate computed from all of them, even when only a few fit. On 48 real studies, the four that fit in 1,024 tokens pool to 0.059. The summary line carries 0.2219, metafor's estimate from all 48.
+- **Four notice sources and a freshness gate.** `ctxbio refresh` adds PubMed and OpenAlex, both of which cover papers without a DOI, and records which source confirmed each paper and when. `Protocol(max_check_age_days=30)` withholds evidence that no source has confirmed recently.
+- **Appends are incremental.** 22,000 single appends take 0.85 s. In 0.3.0, 1,500 took 6 s.
 
-[Release notes](https://github.com/Kayariyan28/ctxbio/blob/main/CHANGELOG.md) · [Use your own data](#use-your-own-data) · [Apply a real notice feed](#apply-a-real-notice-feed)
+<details><summary>What 0.3.0 changed</summary>
+
+Real papers reached the model for the first time. The 0.2.0 scanner had read DOIs
+and confidence intervals as phone numbers. The release also added conflict
+representatives, omission manifests, review resolutions, live Crossref and Europe
+PMC refresh, and batches that continue after a retraction. See the
+[changelog](https://github.com/Kayariyan28/ctxbio/blob/main/CHANGELOG.md).
+</details>
+
+[Use your own data](#use-your-own-data) · [Draft claims](#draft-claims-from-abstracts) · [Connect an agent](#connect-an-agent-over-mcp) · [Apply a real notice feed](#apply-a-real-notice-feed)
 
 ## Why use CTXBio?
 
@@ -66,20 +70,21 @@ CTXBio does not extract papers, establish medical truth or certify that data is 
 Use Python 3.10 or newer in a fresh virtual environment. Install [CTXBio from PyPI](https://pypi.org/project/ctxbio/) and run the built-in demo.
 
 ```bash
-python -m pip install --upgrade ctxbio==0.3.0
+python -m pip install --upgrade ctxbio==0.4.0
 ctxbio --version
 ctxbio demo
 ```
 
 If your shell cannot find the command, use `python -m ctxbio demo`.
-For a source install, use the [v0.3.0 tag](https://github.com/Kayariyan28/ctxbio/tree/v0.3.0)
-with `python -m pip install "ctxbio @ git+https://github.com/Kayariyan28/ctxbio.git@v0.3.0"`
+For a source install, use the [v0.4.0 tag](https://github.com/Kayariyan28/ctxbio/tree/v0.4.0)
+with `python -m pip install "ctxbio @ git+https://github.com/Kayariyan28/ctxbio.git@v0.4.0"`
 or run `python -m pip install .` inside a local clone.
 
-**Upgrading?** Version 0.3.0 reads 0.1.0 and 0.2.0 ledgers and checkpoints.
-Older versions reject checkpoints written by 0.3.0, which store resolutions and a conflict policy,
-so keep your old checkpoints if you may need to roll back. Compiled lines for
-comparisons that disagree gain a `comparison_directions` field.
+**Upgrading?** Version 0.4.0 reads every earlier ledger and checkpoint. Earlier
+versions reject checkpoints written by newer ones, so keep old checkpoints if you
+may need to roll back. In 0.4.0, `ctxbio refresh` takes `--source` in place of
+`--crossref` and `--europe-pmc`. Optional extras are `ctxbio[extract]` (Anthropic
+SDK), `ctxbio[mcp]` (MCP server) and `ctxbio[tiktoken]`.
 
 The demo uses the [bundled fictional study](https://github.com/Kayariyan28/ctxbio/blob/main/src/ctxbio/example.json).
 It restores a checkpoint in memory, applies a retraction and compiles a second handoff.
@@ -117,6 +122,9 @@ declaring it false.
 | Reproducible checkpoints | Capture source revisions, protocol, code, data versions, parameters, seed and feed retrieval dates. Restore the graph and verify the checksum. |
 | Recoverable omissions | Add `manifest=True`. The recipient learns which authorized records were left out and how many were withheld. |
 | Review resolution | Record who cleared or excluded a held claim and why. Each decision stays in the checkpoint. |
+| Drafted claims | `ctxbio extract` drafts from abstracts with a model. Code verifies quotes, numbers and significance, and stores drafts as unreviewed. |
+| Pooled comparisons | Give claims `estimate`, `standard_error` and `measure`. Each handoff carries a REML estimate over all of them. |
+| Agent integration | `ctxbio mcp` serves the ledger over MCP with a route the host fixes. |
 
 ## Walk through the CLI
 
@@ -144,7 +152,9 @@ The checkpoint still contains all four original records. To replay the review, r
 | `ctxbio compile FILE -b TOKENS [--reserve N] [--model MODEL] [--route ROUTE] [--watch CSV] [--manifest]` | Select eligible records for this request | Only the authorized recipient |
 | `ctxbio batches FILE -b TOKENS --out NEW_DIR [--route ROUTE] [--skip-unavailable]` | Write a complete review as numbered JSONL batches | Only the authorized recipient |
 | `ctxbio resolve FILE --claim ID --decision cleared\|excluded --reviewer NAME --rationale TEXT --save NEW_FILE` | Record a researcher decision on a held claim | Private checkpoint |
-| `ctxbio refresh FILE --save NEW_FILE [--no-crossref] [--no-europe-pmc] [--dry-run]` | Query live notice sources with DOIs and PMIDs only | Private checkpoint and report |
+| `ctxbio refresh FILE --save NEW_FILE [--source NAME ...] [--dry-run]` | Query Crossref, Europe PMC, PubMed and OpenAlex with DOIs and PMIDs only | Private checkpoint and report |
+| `ctxbio extract --pmid ID ... --out NEW_JSON [--into FILE --save NEW_FILE]` | Draft claims from abstracts and verify them in code | Private drafts and checkpoint |
+| `ctxbio mcp FILE --route ROUTE [--max-budget N] [--allow-append] [--allow-refresh]` | Serve the ledger to an agent over MCP (stdio) | Only the fixed route |
 | `ctxbio bench [--json]` | Run the synthetic regression suite | Local report or CI |
 
 Use `--help` on any command. Exit codes are 0 for success, 1 for a failed benchmark,
@@ -288,20 +298,58 @@ Use `decision="excluded"` to keep a claim out of every compilation. Resolutions 
 stored in checkpoints. A later notice with a new reference holds the claim again.
 From the CLI, run `ctxbio resolve day-7.json --claim trial --decision cleared --reviewer "A. Researcher" --rationale "..." --save day-8.json`.
 
+## Draft claims from abstracts
+
+```bash
+python -m pip install "ctxbio[extract]"
+ant auth login                      # or set ANTHROPIC_API_KEY
+ctxbio extract --pmid 33031652 --pmid 32678530 --out drafts.json \
+    --into day-9.json --save day-10.json
+```
+
+The model copies numbers and a supporting quote for each comparison, and never
+calculates. Code rejects any draft whose quote or numbers are not printed in the
+abstract, or whose significance or direction contradicts its confidence interval.
+Code also computes the analysis-scale estimate and standard error. Rejected drafts
+stay in `drafts.json` with the reasons. Verified ones join the ledger as
+`unreviewed`, with `routes=("local",)`, until a researcher reviews them and grants
+a route. Server-side refusal fallbacks are on, because biomedical text can trigger
+safety screening.
+
+## Connect an agent over MCP
+
+```bash
+python -m pip install "ctxbio[mcp]"
+claude mcp add ctxbio -- ctxbio mcp day-10.json --route agent --max-budget 16000
+```
+
+The agent gets `compile_evidence`, `get_records`, `review_status` and
+`negative_results`. `get_records` fetches the records a manifest says were left out.
+`--allow-append` adds `propose_claim`, which always stores drafts as unreviewed,
+and `--allow-refresh` adds `refresh_sources`. The route and budget ceiling are set
+by the host, and no tool resolves a review. LangGraph and LlamaIndex connect
+through their MCP adapters.
+
 ## Refresh from live sources
 
 ```bash
 ctxbio refresh day-8.json --dry-run                 # shows the DOIs and PMIDs that would be sent
-ctxbio refresh day-8.json --save day-9.json         # Crossref updated-by + Europe PMC
+ctxbio refresh day-8.json --save day-9.json         # Crossref, Europe PMC, PubMed, OpenAlex
 ```
 
+PubMed adds the `Retracted Publication` type and the linked retraction, erratum,
+expression-of-concern, update and republication records, including papers
+without a DOI. OpenAlex adds `is_retracted`. Every lookup is stored with its time,
+and `ctxbio review` lists papers that no source has confirmed. Add
+`Protocol(max_check_age_days=30)` to withhold evidence not confirmed in 30 days.
 Crossref's `updated-by` metadata includes Retraction Watch records and
 publisher-deposited corrections, expressions of concern and retractions.
 Records with a Retraction Watch ID deduplicate against the CSV. Unknown update
 types hold conservatively as a concern. The retrieval time goes into
 `run.datasets`. A failed lookup exits with code 4 and is listed in the report.
 In Python, use `from ctxbio.sources import refresh` and then
-`state, report = refresh(state)`. This is the only CTXBio code that uses the network.
+`state, report = refresh(state)`. Only `ctxbio.sources`, `ctxbio extract` and
+`ctxbio mcp --allow-refresh` use the network, and only when called.
 
 ## Apply a real notice feed
 
@@ -343,15 +391,17 @@ Expect exit code 3. This gives a pipeline a way to pause before publishing a syn
 
 [Full methods, tables and reproduction commands](https://github.com/Kayariyan28/ctxbio/blob/main/benchmarks/real/README.md) · [results.json](https://github.com/Kayariyan28/ctxbio/blob/main/benchmarks/real/results.json)
 
-| Real-data check | 0.2.0 | 0.3.0 |
+| Real-data check | 0.2.0 | 0.3.0 and later |
 |---|---:|---:|
 | Records sent from 13 real COVID-19 and PREDIMED claims | **0** | 13 |
-| Retracted papers flagged by the RW CSV, Crossref API and Europe PMC | 3 / 3 (CSV only) | 3 / 3 in each source, 0 false flags |
-| Confidence-interval statements wrongly withheld (783 from 2,196 RCT abstracts) | 70 (8.9%) | 1 (0.13%) |
-| Injected phone, email and card numbers blocked | — | 783 / 783 each |
+| Retracted papers flagged by the RW CSV, Crossref, Europe PMC, PubMed and OpenAlex | 3 / 3 (CSV only) | 3 / 3 in each of 5 sources, 0 false flags |
+| Confidence-interval statements wrongly withheld (901 from 2,196 RCT abstracts) | 87 (9.7%) | 1 (0.11%) |
+| Injected phone, email and card numbers blocked | — | 901 / 901 each |
 | BCG meta-analysis (13 disagreeing trials) sent at 512 / 1,024 / 2,048 tokens | 0 / 0 / 0 | 3 / 6 / 13 |
 | Complete 48-study review at 2,048 tokens per batch | refused | 6 batches, REML equals metafor |
-| Complete review of 22,000 nodes against the full feed | — | 5.6 s, 10,000 / 10,000 flagged, 0 false |
+| Complete review of 22,000 nodes against the full feed | — | 6.6 s, 10,000 / 10,000 flagged, 0 false |
+| Pooled estimate in a 1,024-token call (48 studies, 4 fit) | — | 0.2219, equal to metafor on all 48 (0.4.0) |
+| Doctor-marked quotes / printed numbers accepted by the extraction verifier | — | 98.8% / 99.84%, with 95.6% of altered decimals caught (0.4.0) |
 
 Both Surgisphere papers and PREDIMED 2013 were held. The agent's hydroxychloroquine
 conclusion was held with RECOVERY and Solidarity listed as unaffected inputs.

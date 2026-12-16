@@ -9,9 +9,18 @@ from .compiler import (
 )
 from .io import example_ledger, load_ledger, save_checkpoint
 from .ledger import Ledger, ReviewTask
-from .schema import Claim, Notice, Population, Protocol, ResearchRun, Resolution, Route
+from .schema import (
+    Claim,
+    Notice,
+    Population,
+    Protocol,
+    ResearchRun,
+    Resolution,
+    Route,
+    SourceCheck,
+)
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "Claim",
@@ -26,6 +35,7 @@ __all__ = [
     "Resolution",
     "ReviewTask",
     "Route",
+    "SourceCheck",
     "compile_batches",
     "compile_scientific",
     "example_ledger",

@@ -48,7 +48,7 @@ from ctxbio import (
 )
 from ctxbio.compiler import _render
 from ctxbio.scan import findings
-from ctxbio.sources import _get_json, refresh
+from ctxbio.sources import _get_json, clean_abstract, refresh
 
 HERE = Path(__file__).parent
 RETRACTED = {
@@ -101,8 +101,10 @@ def living_evidence(watch: Path | None, offline: bool) -> dict:
     failures: dict[str, list[str]] = {}
     if not offline:
         for name, kwargs in (
-            ("crossref_api", {"europe_pmc": False}),
-            ("europe_pmc_api", {"crossref": False}),
+            ("crossref_api", {"sources": ["crossref"]}),
+            ("europe_pmc_api", {"sources": ["europe_pmc"]}),
+            ("pubmed_api", {"sources": ["pubmed"]}),
+            ("openalex_api", {"sources": ["openalex"]}),
         ):
             for attempt in range(3):
                 feeds[name], report = refresh(base, **kwargs)
@@ -243,7 +245,7 @@ def abstracts(cache: Path, pages: int = 10) -> list[dict]:
 
 
 def ci_sentences(text: str) -> list[str]:
-    text = re.sub(r"<[^>]+>", " ", text)
+    text = clean_abstract(text)
     parts = re.split(r"(?<=[.!?])\s+(?=[A-Z(])", re.sub(r"\s+", " ", text))
     return [p.strip() for p in parts if re.search(r"\bCI\b|confidence interval", p)]
 
@@ -407,6 +409,35 @@ def meta(name: str, measure: str, benefit_below_zero: bool) -> dict:
                 if got
                 else None,
             }
+        numeric = Ledger(
+            claims=tuple(
+                c.model_copy(
+                    update={
+                        "estimate": float(r["yi"]),
+                        "standard_error": math.sqrt(float(r["vi"])),
+                        "measure": measure,
+                    }
+                )
+                for c, r in zip(claims, data, strict=True)
+            )
+        )
+        text = compile_scientific(numeric, token_budget=budget, route="agent").text
+        got = rows(text)
+        pooled = [
+            json.loads(x)["ctxbio_comparison"]
+            for x in text.splitlines()
+            if "ctxbio_comparison" in x
+        ]
+        entry["0_4_with_pooled_summary"] = {
+            "studies": len(got),
+            "reml_from_studies_sent": round(
+                reml([r["yi"] for r in got], [r["vi"] for r in got])[0], 6
+            )
+            if got
+            else None,
+            "pooled_estimate_line": pooled[0]["pooled_estimate"] if pooled else None,
+            "pooled_from_k": pooled[0]["k_with_estimates"] if pooled else None,
+        }
         out["single_call"].append(entry)
 
     batching = []
@@ -491,6 +522,12 @@ def scale(watch: Path, n: int = 10_000) -> dict:
     t = time.perf_counter()
     state = Ledger(claims=tuple(papers + conclusions))
     timings["build_s"] = time.perf_counter() - t
+    t = time.perf_counter()
+    grown = Ledger(claims=())
+    for claim in papers + conclusions:
+        grown = grown.append(claim)
+    timings["append_one_at_a_time_s"] = time.perf_counter() - t
+    assert grown == state
     t = time.perf_counter()
     with watch.open(encoding="utf-8-sig", newline="") as rows:
         state = state.import_watch(rows)

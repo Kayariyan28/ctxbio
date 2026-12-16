@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.0 · 2026-12-16
+
+This release addresses the five adoption limits listed in the
+[0.3.0 audit](docs/audit-0.3.0.md).
+
+- **Model-drafted claims, verified in code** (`ctxbio.extract`, `ctxbio extract`,
+  extra `ctxbio[extract]`). `claude-opus-5-5` drafts one structured record per
+  comparison, with server-side refusal fallbacks on. Code rejects any draft whose
+  quote is not verbatim in the abstract, whose numbers are not printed there, or
+  whose significance or direction contradicts its confidence interval. Code
+  computes estimates and standard errors itself. Verified drafts become
+  `unreviewed`, local-only claims. On real trial abstracts the verifier accepted
+  98.8% of doctor-marked quotes and 99.84% of printed numbers, and caught 95.6% of
+  altered decimals. See the [extraction benchmark](benchmarks/extraction/README.md),
+  scored against double-annotated Evidence Inference 2.0.
+- **MCP server** (`ctxbio mcp`, extra `ctxbio[mcp]`). Tools: `compile_evidence`,
+  `get_records` (fetch omitted records named in a manifest), `review_status` and
+  `negative_results`. Optional `propose_claim` and `refresh_sources`. The host fixes
+  the route and the budget ceiling. No tool resolves a review.
+- **Pooled comparison summaries.** New optional `estimate`, `standard_error` and
+  `measure` fields. Each compilation sends one `ctxbio_comparison` line per comparison:
+  a random-effects REML estimate over every sendable claim. It matches metafor and
+  refuses to pool shared cohorts or mixed measures. `ctxbio.stats.from_ci` and
+  `ctxbio.stats.reml` are public.
+- **More notice sources and recorded coverage.** `refresh` adds PubMed (retracted
+  type and linked retraction, erratum, expression-of-concern, update and
+  republication records, including papers without a DOI) and OpenAlex (`is_retracted`).
+  Every lookup is stored as a `SourceCheck`. `Ledger.coverage()` and `ctxbio review`
+  list papers no source has confirmed. `Protocol(max_check_age_days=N)` withholds
+  evidence not confirmed within N days.
+- **Incremental append.** `Ledger.append` validates only the new claims: 1,500
+  single appends take 0.04 s (6 s in 0.3.0), and 22,000 take under 2 s. Compilation
+  and restore still validate the whole graph. Ledger equality ignores local caches.
+- **Fixed:** abstract cleaning removed text after a literal `<`, such as `p < 0.001`.
+  It affected the 0.3.0 scanner benchmark's sentence extraction. The rerun is in
+  [benchmarks/real](benchmarks/real/README.md).
+- `ctxbio refresh` takes `--source` (repeatable) instead of `--crossref`/`--europe-pmc`
+  flags, and `RefreshReport` fields are grouped per source.
+
 ## 0.3.0 · 2026-12-16
 
 Tested on real papers, real notice feeds and real effect estimates. See the
@@ -11,8 +50,8 @@ Tested on real papers, real notice feeds and real effect estimates. See the
   science-aware layer (`ctxbio.scan`) masks only strictly formatted decimals, DOIs,
   PubMed IDs, trial registry numbers and word slugs before the generic number and
   token detectors run. Credential, email and key detectors always see raw text.
-  False holds on 783 real CI statements fell from 8.9% to 0.13%, with injected
-  PII still blocked in every case.
+  False holds on 901 real CI statements fell from 9.7% to 0.11% (remeasured in
+  0.4.0), with injected PII still blocked in every case.
 - **Changed: disagreement scales.** `Protocol.conflict_policy="representative"` is the
   new default. Each claim in a disagreeing comparison group brings the strongest
   sendable claim of every other direction, and every line reports the count per direction

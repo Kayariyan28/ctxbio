@@ -1,4 +1,4 @@
-# CTXBio real-data evaluation · 0.3.0
+# CTXBio real-data evaluation · 0.3.0 and 0.4.0
 
 **Verdict.** On real papers, CTXBio 0.2.0 sent nothing. Its privacy scanner read
 DOIs and confidence intervals as phone numbers and long claim IDs as API keys.
@@ -53,6 +53,8 @@ Every record was `scanner_denied`. One example is the DOI
 | Crossref Retraction Watch CSV (74,684 rows) | 3 / 3 | 0 | 0 |
 | Crossref REST API `updated-by` (live) | 3 / 3 | 0 | 0 |
 | Europe PMC `Retracted Publication` (live) | 3 / 3 | 0 | 0 |
+| PubMed type and linked notices (live, 0.4.0) | 3 / 3 | 0 | 0 |
+| OpenAlex `is_retracted` (live, 0.4.0) | 3 / 3 | 0 | 0 |
 
 After the notices, five downstream nodes were held for reassessment. The
 hydroxychloroquine conclusion listed RECOVERY and Solidarity as its unaffected
@@ -71,18 +73,23 @@ empty lookup never shows that a paper is current.**
 ## B. The privacy scanner on real effect estimates
 
 The script took every randomized controlled trial abstract that Europe PMC first
-published in March 2022 (2,196 abstracts). It kept the 783 sentences, from 529
+published in March 2022 (2,196 abstracts). It kept the 901 sentences, from 565
 abstracts, that report a confidence interval. Each sentence became the
 `effect_size` of a claim. Then it injected a phone number, an email address and a
 card number into every sentence.
 
 | Measure | 0.2.0 | 0.3.0 |
 |---|---:|---:|
-| CI sentences withheld as PII | 70 / 783 (8.9%) | 1 / 783 (0.13%) |
-| Abstracts with at least one withheld estimate | 64 / 529 (12.1%) | 1 / 529 |
-| Injected phone numbers blocked | — | 783 / 783 |
-| Injected emails blocked | — | 783 / 783 |
-| Injected card numbers blocked | — | 783 / 783 |
+| CI sentences withheld as PII | 87 / 901 (9.7%) | 1 / 901 (0.11%) |
+| Abstracts with at least one withheld estimate | 70 / 565 (12.4%) | 1 / 565 |
+| Injected phone numbers blocked | — | 901 / 901 |
+| Injected emails blocked | — | 901 / 901 |
+| Injected card numbers blocked | — | 901 / 901 |
+
+These figures were remeasured in 0.4.0. The 0.3.0 run had cleaned markup with
+`<[^>]+>`, which also deleted text after a literal `<`, as in `p < 0.001`. It found
+783 sentences, of which 0.2.0 withheld 70 and 0.3.0 withheld 1. The conclusion is
+unchanged.
 
 0.3.0 masks only strictly formatted scientific tokens: decimals (including
 *Lancet* middle-dot decimals), DOIs, PubMed IDs, trial registry numbers and
@@ -127,9 +134,29 @@ single-call selections shift the pooled estimate. For example, the six BCG studi
 sent at 1,024 tokens pool to −0.81. The manifest flags the selection as
 incomplete. Run statistics on the complete local data, or on every batch.
 
+## C2. Pooled summaries in small calls (0.4.0)
+
+With `estimate`, `standard_error` and `measure` on each study, every call carries
+one `ctxbio_comparison` line pooled over all sendable studies.
+
+| Writing-to-learn (48 studies), tokens per call | 1,024 | 2,048 | 4,096 |
+|---|---:|---:|---:|
+| Studies that fit | 4 | 9 | 19 |
+| REML from only the studies sent | 0.059 | 0.176 | 0.167 |
+| `ctxbio_comparison` pooled estimate | **0.2219** | **0.2219** | **0.2219** |
+
+| BCG (13 trials), tokens per call | 512 | 1,024 | 2,048 |
+|---|---:|---:|---:|
+| Studies that fit | 2 | 5 | 11 |
+| REML from only the studies sent | −0.152 | −0.681 | −0.798 |
+| `ctxbio_comparison` pooled estimate | **−0.7145** | **−0.7145** | **−0.7145** |
+
+The full-data metafor estimates are 0.2219 and −0.7145. A subset of the right size
+can still pool far from the truth. The summary line removes that error from every call.
+
 ## D. Scale
 
-A ledger of 22,000 nodes was used. It held 10,000 papers sampled from the
+A ledger of 22,000 nodes was used. Timings are from the 0.4.0 run. It held 10,000 papers sampled from the
 retracted DOIs in the feed, 10,000 unlisted DOIs and 2,000 conclusions, each
 depending on five random papers.
 
@@ -139,7 +166,8 @@ depending on five random papers.
 | Import the full Retraction Watch CSV | 10,000 / 10,000 retracted flagged, 0 / 10,000 unlisted | 0.83 s |
 | Review queue | 11,940 pending, conclusions included | 0.17 s |
 | One 100,000-token handoff with manifest | 931 records | 3.5 s |
-| Complete review at 50,000 tokens per batch | 22 batches covering all 10,060 available records | 5.6 s (57 s before the 0.3.0 estimate cache) |
+| Complete review at 50,000 tokens per batch | 22 batches covering all 10,060 available records | 6.6 s (57 s before the 0.3.0 estimate cache) |
+| The same 22,000 nodes appended one at a time (0.4.0) | Equal to the ledger built at once | 0.85 s |
 
 ## Limitations
 

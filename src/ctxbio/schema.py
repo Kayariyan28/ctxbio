@@ -86,6 +86,10 @@ class Claim(Record):
     inference: Literal["association", "causal", "descriptive", "unspecified"] = "unspecified"
     effect_size: Text | None = None
     uncertainty: Text | None = None
+    # Optional numeric estimate on the analysis scale (log for ratios), for pooling.
+    estimate: float | None = None
+    standard_error: float | None = Field(default=None, gt=0)
+    measure: Text | None = None
     limitations: tuple[Text, ...] = ()
     follow_up: Text | None = None
     method: Text | None = None
@@ -140,6 +144,9 @@ class Claim(Record):
             raise ValueError("results and conclusions require upstream references")
         if self.kind == "experiment" and not self.approach_id:
             raise ValueError("experiments require an approach_id")
+        numeric = (self.estimate, self.standard_error, self.measure)
+        if any(v is not None for v in numeric) and any(v is None for v in numeric):
+            raise ValueError("estimate, standard_error and measure go together")
         if self.claim_id in self.contradicts:
             raise ValueError("a claim cannot contradict itself")
         self.require_fields(self.protected_fields)
@@ -169,6 +176,8 @@ class Protocol(Record):
     risk_weight: float = Field(default=512.0, ge=0)
     latency_weight: float = Field(default=0.0, ge=0)
     conflict_policy: Literal["representative", "all"] = "representative"
+    # Withhold evidence whose DOI or PMID no live source has confirmed within N days.
+    max_check_age_days: int | None = Field(default=None, ge=0)
 
 
 class Notice(Record):
@@ -195,6 +204,19 @@ class Resolution(Record):
     reviewer: Text
     rationale: Text
     decided_on: Text | None = None
+
+
+class SourceCheck(Record):
+    """One lookup of one identifier in one bibliographic source.
+
+    ``found`` means the source knows the paper. A found paper with no notice
+    is evidence of currency as of ``checked_at``. A paper not found proves nothing.
+    """
+
+    identifier: Text
+    source: Literal["crossref", "europe_pmc", "pubmed", "openalex"]
+    checked_at: Text
+    found: bool
 
 
 class ResearchRun(Record):

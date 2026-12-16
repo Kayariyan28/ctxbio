@@ -1,5 +1,5 @@
 {
-  "ctxbio": "0.3.0",
+  "ctxbio": "0.4.0",
   "living_evidence": {
     "claims": 13,
     "evidence_claims": 7,
@@ -71,6 +71,28 @@
         "true_positive": 3,
         "false_positive": 0,
         "missed": []
+      },
+      "pubmed_api": {
+        "lookup_failures": [],
+        "flagged": [
+          "mehra-registry-ace-inhibitor-mortality",
+          "mehra-registry-hydroxychloroquine-mortality",
+          "predimed-2013-mediterranean-diet-cardiovascular-events"
+        ],
+        "true_positive": 3,
+        "false_positive": 0,
+        "missed": []
+      },
+      "openalex_api": {
+        "lookup_failures": [],
+        "flagged": [
+          "mehra-registry-ace-inhibitor-mortality",
+          "mehra-registry-hydroxychloroquine-mortality",
+          "predimed-2013-mediterranean-diet-cardiovascular-events"
+        ],
+        "true_positive": 3,
+        "false_positive": 0,
+        "missed": []
       }
     },
     "review_queue": [
@@ -97,7 +119,9 @@
         "claim_id": "predimed-2013-mediterranean-diet-cardiovascular-events",
         "action": "check_source",
         "changes": [
-          "retracted"
+          "corrected",
+          "retracted",
+          "superseded"
         ],
         "unaffected_inputs": []
       },
@@ -137,7 +161,9 @@
         "claim_id": "conclusion-mediterranean-diet",
         "action": "reassess",
         "changes": [
-          "retracted"
+          "corrected",
+          "retracted",
+          "superseded"
         ],
         "unaffected_inputs": []
       },
@@ -237,6 +263,12 @@
               "positive"
             ],
             "reml": -0.213273
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 2,
+            "reml_from_studies_sent": -0.151676,
+            "pooled_estimate_line": -0.714532,
+            "pooled_from_k": 13
           }
         },
         {
@@ -253,6 +285,12 @@
               "positive"
             ],
             "reml": -0.814948
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 5,
+            "reml_from_studies_sent": -0.6809,
+            "pooled_estimate_line": -0.714532,
+            "pooled_from_k": 13
           }
         },
         {
@@ -269,6 +307,12 @@
               "positive"
             ],
             "reml": -0.714532
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 11,
+            "reml_from_studies_sent": -0.798363,
+            "pooled_estimate_line": -0.714532,
+            "pooled_from_k": 13
           }
         },
         {
@@ -288,6 +332,12 @@
               "positive"
             ],
             "reml": -0.714532
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 13,
+            "reml_from_studies_sent": -0.714532,
+            "pooled_estimate_line": -0.714532,
+            "pooled_from_k": 13
           }
         }
       ],
@@ -362,6 +412,12 @@
             "studies": 0,
             "directions": [],
             "reml": null
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 0,
+            "reml_from_studies_sent": null,
+            "pooled_estimate_line": null,
+            "pooled_from_k": null
           }
         },
         {
@@ -379,6 +435,12 @@
               "positive"
             ],
             "reml": 0.138411
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 4,
+            "reml_from_studies_sent": 0.058813,
+            "pooled_estimate_line": 0.221929,
+            "pooled_from_k": 48
           }
         },
         {
@@ -396,6 +458,12 @@
               "positive"
             ],
             "reml": 0.160542
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 9,
+            "reml_from_studies_sent": 0.175539,
+            "pooled_estimate_line": 0.221929,
+            "pooled_from_k": 48
           }
         },
         {
@@ -413,6 +481,12 @@
               "positive"
             ],
             "reml": 0.206218
+          },
+          "0_4_with_pooled_summary": {
+            "studies": 19,
+            "reml_from_studies_sent": 0.167042,
+            "pooled_estimate_line": 0.221929,
+            "pooled_from_k": 48
           }
         }
       ],
@@ -466,27 +540,28 @@
     "batch_records_covered": 10060,
     "every_available_record_covered": true,
     "timings": {
-      "build_s": 0.15,
-      "import_full_feed_s": 0.83,
+      "build_s": 0.16,
+      "append_one_at_a_time_s": 0.85,
+      "import_full_feed_s": 0.86,
       "review_queue_s": 0.17,
-      "compile_100k_tokens_s": 3.51,
-      "batches_50k_tokens_s": 5.63
+      "compile_100k_tokens_s": 3.54,
+      "batches_50k_tokens_s": 6.58
     }
   },
   "scanner": {
     "query": "PUB_TYPE:\"Randomized Controlled Trial\" AND HAS_ABSTRACT:y AND SRC:MED AND FIRST_PDATE:[2022-03-01 TO 2022-03-31]",
     "abstracts": 2196,
-    "abstracts_reporting_ci": 529,
-    "ci_sentences": 783,
-    "withheld_0_2": 70,
-    "withheld_0_2_rate": 0.0894,
-    "abstracts_affected_0_2": 64,
+    "abstracts_reporting_ci": 565,
+    "ci_sentences": 901,
+    "withheld_0_2": 87,
+    "withheld_0_2_rate": 0.0966,
+    "abstracts_affected_0_2": 70,
     "withheld_0_3": 1,
-    "withheld_0_3_rate": 0.0013,
+    "withheld_0_3_rate": 0.0011,
     "injected_pii_blocked_0_3": {
-      "phone": "783/783",
-      "email": "783/783",
-      "card": "783/783"
+      "phone": "901/901",
+      "email": "901/901",
+      "card": "901/901"
     },
     "pmids": [
       "33624046",
@@ -505,16 +580,20 @@
       "34153006",
       "34175944",
       "34180500",
+      "34212177",
       "34212181",
       "34240173",
       "34297062",
+      "34405875",
       "34414430",
       "34415011",
       "34423832",
       "34426836",
       "34447995",
       "34475231",
+      "34480579",
       "34483094",
+      "34483247",
       "34534130",
       "34535615",
       "34543417",
@@ -531,6 +610,7 @@
       "34764195",
       "34783404",
       "34791283",
+      "34792094",
       "34793687",
       "34803148",
       "34817421",
@@ -546,6 +626,7 @@
       "34907435",
       "34908019",
       "34910089",
+      "34921023",
       "34928294",
       "34936531",
       "34939119",
@@ -570,6 +651,7 @@
       "35040926",
       "35041742",
       "35049477",
+      "35050303",
       "35050320",
       "35050948",
       "35051263",
@@ -578,6 +660,8 @@
       "35078555",
       "35080588",
       "35080598",
+      "35086119",
+      "35088079",
       "35092305",
       "35099501",
       "35099523",
@@ -607,15 +691,18 @@
       "35199419",
       "35216750",
       "35224774",
+      "35229427",
       "35229621",
       "35230249",
       "35230749",
       "35230884",
       "35231024",
+      "35231098",
       "35232217",
       "35232232",
       "35232310",
       "35232482",
+      "35232782",
       "35232793",
       "35233880",
       "35233908",
@@ -656,6 +743,7 @@
       "35243875",
       "35244704",
       "35244757",
+      "35245224",
       "35245225",
       "35245446",
       "35246099",
@@ -695,9 +783,12 @@
       "35258371",
       "35258533",
       "35258579",
+      "35259681",
       "35259918",
       "35259925",
+      "35259978",
       "35260735",
+      "35260947",
       "35260960",
       "35260961",
       "35261279",
@@ -708,6 +799,7 @@
       "35262718",
       "35263150",
       "35263172",
+      "35263343",
       "35263346",
       "35263517",
       "35263518",
@@ -720,6 +812,7 @@
       "35264337",
       "35264408",
       "35264670",
+      "35264692",
       "35266127",
       "35266184",
       "35266189",
@@ -739,6 +832,7 @@
       "35272017",
       "35272029",
       "35272050",
+      "35272093",
       "35272263",
       "35272303",
       "35272334",
@@ -757,9 +851,11 @@
       "35276669",
       "35277398",
       "35277436",
+      "35278807",
       "35278847",
       "35279078",
       "35279081",
+      "35279105",
       "35279171",
       "35279214",
       "35279258",
@@ -771,6 +867,7 @@
       "35281318",
       "35282280",
       "35282906",
+      "35282955",
       "35283036",
       "35285143",
       "35285809",
@@ -784,6 +881,7 @@
       "35286913",
       "35287112",
       "35287430",
+      "35287698",
       "35288066",
       "35288073",
       "35288147",
@@ -802,6 +900,7 @@
       "35294812",
       "35294813",
       "35294860",
+      "35296293",
       "35296307",
       "35296402",
       "35296483",
@@ -813,6 +912,7 @@
       "35297768",
       "35297777",
       "35297973",
+      "35298280",
       "35298469",
       "35298833",
       "35298893",
@@ -845,6 +945,8 @@
       "35305906",
       "35305995",
       "35306269",
+      "35306390",
+      "35307306",
       "35307538",
       "35310783",
       "35311346",
@@ -876,12 +978,14 @@
       "35318006",
       "35318115",
       "35318946",
+      "35319478",
       "35319484",
       "35320642",
       "35320643",
       "35320644",
       "35320659",
       "35320892",
+      "35320999",
       "35321918",
       "35322019",
       "35322077",
@@ -912,6 +1016,7 @@
       "35333363",
       "35333373",
       "35333492",
+      "35333599",
       "35333702",
       "35333803",
       "35333878",
@@ -939,6 +1044,7 @@
       "35345897",
       "35345950",
       "35346048",
+      "35346148",
       "35346165",
       "35346319",
       "35346925",
@@ -970,6 +1076,8 @@
       "35358740",
       "35359168",
       "35359882",
+      "35360984",
+      "35361115",
       "35361440",
       "35361442",
       "35361621",
@@ -999,10 +1107,12 @@
       "35405973",
       "35409775",
       "35416437",
+      "35421771",
       "35426796",
       "35429739",
       "35448154",
       "35459607",
+      "35466040",
       "35474254",
       "35483677",
       "35483981",
@@ -1013,6 +1123,7 @@
       "35533225",
       "35550342",
       "35594122",
+      "35685584",
       "35703814",
       "35977283",
       "36001764",

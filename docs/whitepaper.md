@@ -147,6 +147,6 @@ when present, otherwise the notice itself.
 
 **Evaluation.** Section 6 used one synthetic fixture. The
 [real-data evaluation](../benchmarks/real/README.md) uses 13 claims curated from
-published papers, three independent notice sources, 783 confidence-interval
+published papers, five independent notice sources, 901 confidence-interval
 statements from 2,196 trial abstracts, two public meta-analyses checked against
 metafor and a 22,000-node timing study.

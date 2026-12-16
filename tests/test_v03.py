@@ -304,29 +304,104 @@ def test_refresh_sends_only_identifiers_and_reports_failures():
         seen.append(url)
         if "crossref" in url:
             return {"message": MEHRA} if "31180" in url else None
-        return {
-            "resultList": {
-                "result": [
-                    {
-                        "source": "MED",
-                        "id": "32450107",
-                        "doi": MEHRA["DOI"],
-                        "pubType": "retracted publication; journal article",
-                    }
-                ]
+        if "europepmc" in url:
+            return {
+                "resultList": {
+                    "result": [
+                        {
+                            "source": "MED",
+                            "id": "32450107",
+                            "pmid": "32450107",
+                            "doi": MEHRA["DOI"],
+                            "pubType": "retracted publication; journal article",
+                        }
+                    ]
+                }
             }
-        }
+        if "eutils" in url:
+            return {
+                "result": {
+                    "uids": ["32450107"],
+                    "32450107": {
+                        "pubtype": ["Journal Article", "Retracted Publication"],
+                        "articleids": [{"idtype": "doi", "value": MEHRA["DOI"]}],
+                        "references": [
+                            {"reftype": "Retraction in", "pmid": 32511943},
+                            {"reftype": "Comment in", "pmid": 1},
+                        ],
+                    },
+                }
+            }
+        raise TimeoutError
 
     assert identifiers(state) == (["10.1016/s0140-6736(20)31180-6", "10.5555/other"], ["32450107"])
     updated, report = refresh(state, fetch=fake)
     assert all("mortality" not in u and "rate" not in u for u in seen)
-    assert report.crossref_with_updates == 1 and report.europe_pmc_retracted == 1
-    assert report.failures == ("crossref 10.5555/other: not found",)
+    assert report.flagged == {"crossref": 1, "europe_pmc": 1, "pubmed": 1, "openalex": 0}
+    assert report.failures == (
+        "openalex doi batch 1: TimeoutError",
+        "openalex pmid batch 1: TimeoutError",
+    )
     assert [t.claim_id for t in updated.review_queue()] == ["mehra"]
+    assert {n.reference for n in updated.notices if n.reference.startswith("PubMed")} == {
+        "PubMed/32450107 Retracted Publication",
+        "PubMed/Retraction in PMID:32511943",
+    }
     assert [name for name, _ in updated.run.datasets] == [
-        "crossref-updated-by",
-        "europe-pmc-retracted-publication",
+        "crossref-notices",
+        "europe_pmc-notices",
+        "pubmed-notices",
+        "openalex-notices",
     ]
+    cover = updated.coverage()
+    assert cover["mehra"]["sources_found"] == ["crossref", "europe_pmc", "pubmed"]
+    assert cover["other"] == {
+        "sources_found": [],
+        "sources_not_found": ["crossref", "europe_pmc"],
+        "last_confirmed": None,
+    }
+
+
+def test_openalex_flags_and_the_freshness_gate():
+    state = Ledger(claims=(mehra(), study("other")), protocol=Protocol(max_check_age_days=30))
+    flagged = state.import_openalex(
+        [
+            {
+                "id": "https://openalex.org/W1",
+                "doi": "https://doi.org/" + MEHRA["DOI"],
+                "ids": {"pmid": "https://pubmed.ncbi.nlm.nih.gov/32450107"},
+                "is_retracted": True,
+            },
+            {"id": "W2", "doi": "https://doi.org/10.5555/other", "is_retracted": False},
+        ]
+    )
+    assert [t.claim_id for t in flagged.review_queue()] == ["mehra"]
+    from ctxbio import SourceCheck
+
+    reasons = dict(compile_scientific(state, token_budget=4000, route="agent").decisions)
+    assert reasons == {"mehra": "source_unverified", "other": "source_unverified"}
+    checked = state.record_checks(
+        SourceCheck(
+            identifier="10.5555/other",
+            source="crossref",
+            checked_at="2026-12-01T00:00:00+00:00",
+            found=True,
+        )
+    )
+    fresh = compile_scientific(checked, token_budget=4000, route="agent", as_of="2026-12-16")
+    assert fresh.included == ("other",)
+    stale = compile_scientific(checked, token_budget=4000, route="agent", as_of="2027-02-01")
+    assert dict(stale.decisions)["other"] == "source_check_stale"
+    notes = Claim(
+        claim_id="n",
+        source_id="lab",
+        source_version=1,
+        kind="hypothesis",
+        statement="h",
+        routes=("agent",),
+    )
+    gated = Ledger(claims=(notes,), protocol=Protocol(max_check_age_days=1))
+    assert compile_scientific(gated, token_budget=4000, route="agent").included == ("n",)
 
 
 # CLI ---------------------------------------------------------------------
@@ -395,6 +470,7 @@ def test_cli_resolve_batches_manifest_and_dry_run(tmp_path):
         "pending_review": 1
     }
     out = runner.invoke(app, ["refresh", str(path), "--save", str(tmp_path / "z"), "--dry-run"])
+    assert out.exit_code == 0
     assert json.loads(out.stdout) == {"dois": ["10.5555/a"], "pmids": []}
 
 
@@ -404,3 +480,162 @@ def test_crossref_works_without_updates_add_nothing():
     assert state.import_crossref(works).notices == ()
     with pytest.raises(ValueError):
         state.import_crossref([{"DOI": MEHRA["DOI"], "updated-by": {"type": "retraction"}}])
+
+
+# Incremental append --------------------------------------------------------
+
+
+def test_append_checks_only_new_claims_but_enforces_every_rule():
+    base = Ledger(claims=(study("a"),), protocol=Protocol(evidence_fields=("effect_size",)))
+    grown = base.append(study("b"), study("c", contradicts=("b",)))
+    assert grown == Ledger(claims=grown.claims, protocol=base.protocol)
+    assert hash(grown) == hash(Ledger(claims=grown.claims, protocol=base.protocol))
+    for bad in (
+        (study("a"),),
+        (study("x"), study("x")),
+        (study("d", contradicts=("zz",)),),
+        (study("e", effect_size=None),),
+    ):
+        with pytest.raises(ValueError):
+            grown.append(*bad)
+    loop = [
+        Claim(
+            claim_id=k,
+            source_id="lab",
+            source_version=1,
+            kind="hypothesis",
+            statement=k,
+            depends_on=(p,),
+        )
+        for k, p in (("h1", "h2"), ("h2", "h1"))
+    ]
+    with pytest.raises(ValueError):
+        grown.append(*loop)
+
+
+def test_append_requires_a_reason_to_retry_a_failed_approach():
+    def exp(key, **kw):
+        return Claim(
+            claim_id=key,
+            source_id="lab",
+            source_version=1,
+            kind="experiment",
+            statement=key,
+            approach_id="x",
+            **kw,
+        )
+
+    state = Ledger(claims=(exp("e1", result_direction="failed"),))
+    with pytest.raises(ValueError):
+        state.append(exp("e2"))
+    later = state.append(exp("e2", retry_reason="new reagent lot"))
+    assert later.retry_history() == {"e2": ("e1",)}
+    with pytest.raises(ValueError):
+        later.append(exp("e3", result_direction="null")).append(exp("e4"))
+
+
+def test_appended_ledgers_keep_resolutions_and_round_trip(tmp_path):
+    state = chain().resolve_claim("a", decision="cleared", reviewer="r", rationale="minor")
+    grown = state.append(study("z"))
+    assert grown.resolutions == state.resolutions
+    path = tmp_path / "g.json"
+    save_checkpoint(grown, path)
+    assert load_ledger(path) == grown
+
+
+# Pooled comparison summaries --------------------------------------------------
+
+BCG = [  # metafor dat.bcg, log risk ratio and sampling variance (escalc)
+    (-0.8893113339, 0.3255847650),
+    (-1.5853886572, 0.1945811214),
+    (-1.3480731483, 0.4153679654),
+    (-1.4415511900, 0.0200100319),
+    (-0.2175473222, 0.0512101722),
+    (-0.7861155858, 0.0069056185),
+    (-1.6208982236, 0.2230172476),
+    (0.0119523335, 0.0039615793),
+    (-0.4694176487, 0.0564342105),
+    (-1.3713448035, 0.0730247936),
+    (-0.3393588283, 0.0124122140),
+    (0.4459134006, 0.5325058452),
+    (-0.0173139482, 0.0714046597),
+]
+
+
+def bcg(**protocol):
+    claims = tuple(
+        study(
+            f"bcg{i:02d}",
+            "positive" if y + 1.96 * v**0.5 < 0 else "null",
+            comparison_id="bcg",
+            estimate=y,
+            standard_error=v**0.5,
+            measure="log RR",
+            effect_size=f"log RR {y}",
+            uncertainty=f"variance {v}",
+        )
+        for i, (y, v) in enumerate(BCG)
+    )
+    return Ledger(claims=claims, protocol=Protocol(**protocol))
+
+
+def summary(text):
+    return [
+        json.loads(x)["ctxbio_comparison"] for x in text.splitlines() if "ctxbio_comparison" in x
+    ]
+
+
+def test_small_selection_carries_the_full_data_reml_estimate():
+    small = compile_scientific(bcg(), token_budget=900, route="agent")
+    assert 0 < len(small.included) < 13
+    (s,) = summary(small.text)
+    assert s["k_with_estimates"] == 13
+    assert s["pooled_estimate"] == pytest.approx(-0.714532, abs=1e-6)  # metafor REML
+    assert s["tau2"] == pytest.approx(0.313243, abs=1e-5)
+    assert small.used_tokens == TokenCounter().count(small.text) <= 900
+    pages = compile_batches(bcg(), token_budget=900, route="agent")
+    assert all(len(summary(p.text)) == 1 for p in pages)
+    assert all(p.used_tokens <= 900 for p in pages)
+
+
+def test_pooling_refuses_shared_cohorts_and_mixed_measures():
+    state = bcg()
+    shared = Ledger(
+        claims=tuple(
+            c.model_copy(update={"cohort_id": "same"}) if c.claim_id in ("bcg00", "bcg01") else c
+            for c in state.claims
+        )
+    )
+    (s,) = summary(compile_scientific(shared, token_budget=20000, route="agent").text)
+    assert "pooled_estimate" not in s and "same" in s["not_pooled"]
+    mixed = Ledger(
+        claims=tuple(
+            c.model_copy(update={"measure": "log OR"}) if c.claim_id == "bcg05" else c
+            for c in state.claims
+        )
+    )
+    (s,) = summary(compile_scientific(mixed, token_budget=20000, route="agent").text)
+    assert "different measures" in s["not_pooled"]
+    with pytest.raises(ValueError):
+        study("x", estimate=0.1)
+
+
+def test_from_ci_recovers_standard_errors():
+    from ctxbio.stats import from_ci
+
+    y, se = from_ci(1.09, 0.97, 1.23, ratio=True)
+    assert y == pytest.approx(0.0862, abs=1e-4) and se == pytest.approx(0.0606, abs=1e-4)
+    assert from_ci(2.0, 1.0, 3.0, ratio=False)[1] == pytest.approx(0.5102, abs=1e-4)
+
+
+def test_snapshots_sharing_an_index_never_see_later_claims():
+    base = Ledger(claims=(study("a"),))
+    left = base.append(study("b"))
+    right = base.append(study("c"))  # branches from the older snapshot
+    assert [c.claim_id for c in right.claims] == ["a", "c"]
+    assert left.append(study("c")).index().keys() == {"a", "b", "c"}
+    with pytest.raises(ValueError):
+        base.append(study("x", depends_on=("b",)))  # b exists only in a later snapshot
+    with pytest.raises(ValueError):
+        left.append(study("y"), study("a"))  # duplicate rejected, nothing changed
+    assert left.append(study("y")).index().keys() == {"a", "b", "y"}

@@ -6,12 +6,12 @@ import csv
 import hashlib
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from graphlib import TopologicalSorter
 from typing import Literal
 from urllib.parse import unquote
 
-from pydantic import model_validator
+from pydantic import PrivateAttr, model_validator
 
 from .schema import (
     _PUBMED,
@@ -22,6 +22,7 @@ from .schema import (
     Record,
     ResearchRun,
     Resolution,
+    SourceCheck,
     Text,
 )
 
@@ -75,6 +76,19 @@ def _identifiers(claim: Claim) -> list[str]:
     return sources
 
 
+class _View:
+    """Read-only claim lookup over a snapshot plus its pending additions."""
+
+    def __init__(self, lookup: Callable[[str], Claim | None]) -> None:
+        self._lookup = lookup
+
+    def __getitem__(self, key: str) -> Claim:
+        found = self._lookup(key)
+        if found is None:
+            raise KeyError(key)
+        return found
+
+
 class ReviewTask(Record):
     """Local review queue entry. Unaffected dependencies may still need appraisal."""
 
@@ -92,6 +106,19 @@ class Ledger(Record):
     protocol: Protocol = Protocol()
     run: ResearchRun | None = None
     resolutions: tuple[Resolution, ...] = ()
+    checks: tuple[SourceCheck, ...] = ()
+    # Local caches for incremental appends. Never serialized or compared.
+    _index: dict[str, int] | None = PrivateAttr(default=None)
+    _negative: frozenset[str] | None = PrivateAttr(default=None)
+
+    def __eq__(self, other: object) -> bool:
+        """Compare research state only, never the local caches."""
+        if not isinstance(other, Ledger):
+            return NotImplemented
+        return self.__dict__ == other.__dict__
+
+    def __hash__(self) -> int:
+        return hash(tuple(self.__dict__.values()))
 
     @model_validator(mode="after")
     def validate_graph(self) -> Ledger:
@@ -157,8 +184,74 @@ class Ledger(Record):
         )
 
     def append(self, *claims: Claim) -> Ledger:
-        """Record new observations without rewriting previous evidence."""
-        return self._with(claims=self.claims + claims)
+        """Record new observations without rewriting previous evidence.
+
+        Existing claims were validated when this ledger was built and cannot
+        refer to the new IDs, so only the new claims are checked: their fields,
+        references, protocol requirements, retry reasons and any cycle among
+        them. The cost grows with the new claims, not with the ledger. Every
+        compilation and checkpoint restore still revalidates the whole graph.
+        """
+        new = tuple(Claim.model_validate(c) for c in claims)
+        size = len(self.claims)
+        positions = self._positions()
+        fresh = {c.claim_id: c for c in new}
+
+        def lookup(key: str) -> Claim | None:
+            if key in fresh:
+                return fresh[key]
+            pos = positions.get(key)
+            return self.claims[pos] if pos is not None and pos < size else None
+
+        if len(fresh) != len(new) or any(
+            (pos := positions.get(k)) is not None and pos < size for k in fresh
+        ):
+            raise ValueError("duplicate claim ID")
+        view = _View(lookup)
+        history = set(self._negative_approaches())
+        for c in new:
+            if any(lookup(ref) is None for ref in c.depends_on + c.contradicts):
+                raise ValueError("unknown research reference")
+            if c.kind == "evidence":
+                c.require_fields(self.protocol.evidence_fields)
+            if c.kind == "experiment" and c.approach_id in history and not c.retry_reason:
+                raise ValueError("repeating an unsuccessful approach requires a retry_reason")
+            if c.negative:
+                history.update(self._approaches(c, view))  # type: ignore[arg-type]
+        # A cycle can only run through new claims.
+        TopologicalSorter(
+            {c.claim_id: [p for p in c.depends_on if p in fresh] for c in new}
+        ).prepare()
+        # Every check passed. Extend the shared index only if no other snapshot did.
+        if len(positions) != size:
+            positions = {k: v for k, v in positions.items() if v < size}
+        for offset, c in enumerate(new):
+            positions[c.claim_id] = size + offset
+        state = Ledger.model_construct(
+            claims=self.claims + new,
+            notices=self.notices,
+            protocol=self.protocol,
+            run=self.run,
+            resolutions=self.resolutions,
+            checks=self.checks,
+        )
+        state._index = positions
+        state._negative = frozenset(history)
+        return state
+
+    def _positions(self) -> dict[str, int]:
+        # Shared along a line of appends. A snapshot trusts only positions below its length.
+        if self._index is None:
+            self._index = {c.claim_id: i for i, c in enumerate(self.claims)}
+        return self._index
+
+    def _negative_approaches(self) -> frozenset[str]:
+        if self._negative is None:
+            index = self.index()
+            self._negative = frozenset(
+                a for c in self.claims if c.negative for a in self._approaches(c, index)
+            )
+        return self._negative
 
     def update(self, *notices: Notice) -> Ledger:
         """Accumulate holds idempotently. No notice automatically clears a hold."""
@@ -171,8 +264,35 @@ class Ledger(Record):
             "protocol": self.protocol,
             "run": self.run,
             "resolutions": self.resolutions,
+            "checks": self.checks,
         }
         return Ledger(**(data | changes))  # type: ignore[arg-type]
+
+    def record_checks(self, *checks: SourceCheck) -> Ledger:
+        """Keep the latest lookup per identifier and source."""
+        latest = {(c.identifier, c.source): c for c in (*self.checks, *checks)}
+        return self._with(checks=tuple(latest.values()))
+
+    def coverage(self) -> dict[str, dict[str, object]]:
+        """Per claim with a DOI or PMID: which sources know the paper, and when checked."""
+        found: dict[str, dict[str, str]] = defaultdict(dict)
+        missing: dict[str, dict[str, str]] = defaultdict(dict)
+        for c in self.checks:
+            key = _source(c.identifier)
+            (found if c.found else missing)[key][c.source] = c.checked_at
+        out: dict[str, dict[str, object]] = {}
+        for claim in self.claims:
+            ids = [i for i in _identifiers(claim) if i.startswith(("10.", "PMID:"))]
+            if not ids:
+                continue
+            hits = {s: t for i in ids for s, t in found[i].items()}
+            misses = {s for i in ids for s in missing[i]} - hits.keys()
+            out[claim.claim_id] = {
+                "sources_found": sorted(hits),
+                "sources_not_found": sorted(misses),
+                "last_confirmed": max(hits.values()) if hits else None,
+            }
+        return out
 
     def resolve(self, *resolutions: Resolution) -> Ledger:
         """Record researcher decisions. Earlier decisions stay in the audit trail."""
@@ -387,6 +507,68 @@ class Ledger(Record):
                             watch_record_id=record or None,
                         )
                     )
+        return self.update(*changes)
+
+    def import_pubmed(self, summaries: Mapping[str, object]) -> Ledger:
+        """Apply PubMed esummary ``result`` objects (retmode=json).
+
+        Uses the ``Retracted Publication`` type and the linked-notice reference
+        types, so papers without a DOI and recent notices are covered.
+        """
+        kinds: dict[str, Change] = {
+            "retraction in": "retracted",
+            "partial retraction in": "retracted",
+            "erratum in": "corrected",
+            "corrected and republished in": "superseded",
+            "update in": "superseded",
+            "expression of concern in": "concern",
+        }
+        targets = self._source_map()
+        changes = []
+        for uid, row in summaries.items():
+            if uid == "uids" or not isinstance(row, Mapping) or "error" in row:
+                continue
+            if not re.fullmatch("[1-9][0-9]*", str(uid)):
+                raise ValueError("invalid PubMed summary")
+            doi = next(
+                (
+                    str(a.get("value", ""))
+                    for a in row.get("articleids") or []
+                    if isinstance(a, Mapping) and a.get("idtype") == "doi"
+                ),
+                "",
+            )
+            found: list[tuple[Change, str]] = []
+            types = {str(t).casefold() for t in row.get("pubtype") or []}
+            if "retracted publication" in types:
+                found.append(("retracted", f"PubMed/{uid} Retracted Publication"))
+            for ref in row.get("references") or []:
+                if not isinstance(ref, Mapping):
+                    continue
+                kind = kinds.get(str(ref.get("reftype", "")).strip().casefold())
+                if kind:
+                    found.append((kind, f"PubMed/{ref.get('reftype')} PMID:{ref.get('pmid')}"))
+            for source in self._targets(targets, doi, str(uid)):
+                for kind, ref in found:
+                    changes.append(Notice(source_id=source, change=kind, reference=ref))
+        return self.update(*changes)
+
+    def import_openalex(self, works: Iterable[Mapping[str, object]]) -> Ledger:
+        """Apply the ``is_retracted`` flag from OpenAlex work objects."""
+        targets = self._source_map()
+        changes = []
+        for work in works:
+            if not isinstance(work, Mapping):
+                raise ValueError("invalid OpenAlex work")
+            if work.get("is_retracted") is not True:
+                continue
+            ids = work.get("ids")
+            doi = str(work.get("doi") or "")
+            raw = ids.get("pmid") if isinstance(ids, Mapping) else None
+            pmid = str(raw or "").rsplit("/", 1)[-1]
+            ref = f"OpenAlex/{str(work.get('id') or doi).rsplit('/', 1)[-1]} is_retracted"
+            for source in self._targets(targets, doi, pmid):
+                changes.append(Notice(source_id=source, change="retracted", reference=ref))
         return self.update(*changes)
 
     def import_watch(self, lines: Iterable[str]) -> Ledger:
