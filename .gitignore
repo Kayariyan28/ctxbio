@@ -20,3 +20,5 @@ retraction_watch.csv
 # Local evaluation downloads
 studies.rda
 studies.csv
+real-offline.json
+europe-pmc-rct-*.json

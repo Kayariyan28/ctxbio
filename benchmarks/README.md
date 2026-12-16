@@ -7,7 +7,7 @@ shrinks or permissions differ. No agent or proprietary model is scored.
 ## Reproduce
 
 From a clean clone, create and activate a virtual environment. For the reference run
-use CTXBio 0.1.0, CPython 3.14.4, CTXBudgeter 0.4.1 and Pydantic 2.14.4 without tiktoken.
+use CTXBio 0.3.0, CPython 3.14.4, CTXBudgeter 0.4.1 and Pydantic 2.14.4 without tiktoken.
 
 ```bash
 python -m pip install . ctxbudgeter==0.4.1 pydantic==2.14.4
@@ -38,7 +38,7 @@ Each table cell reports selected records out of eligible records.
 | Retraction | external | 0/0 | 0/0 | 0/0 | 0/0 |
 
 A zero denominator means no permission, so there is no coverage ratio. In the
-[archived run](reference.json), the intact agent handoff cost 453 estimated tokens.
+[archived run](reference.json), the intact agent handoff cost 477 estimated tokens (453 in 0.1.0 and 0.2.0, before each conflicting record carried its comparison counts).
 At 256 tokens only the independent record fit. At 64 no complete optional record fit.
 
 A scenario fails on an overrun, inconsistent IDs, an ineligible record, a split
@@ -54,3 +54,6 @@ and a compiler that returns empty output. Both must fail. The separate
 These cases share one fixture. They are correlated tests of specific rules. They
 cannot estimate recall on unseen biomedical text, sensitivity to unmarked conflicts,
 privacy leakage rates on real records or the correctness of downstream conclusions.
+
+For real papers, real notice feeds, real effect estimates and a 22,000-node scale
+test, see the [real-data evaluation](real/README.md) added in 0.3.0.

@@ -69,6 +69,8 @@ def bio_review_cmd(
             {
                 "claims": len(state.claims),
                 "pending": len(tasks),
+                "excluded": list(state.excluded()),
+                "resolutions": len(state.resolutions),
                 "negative_results": [c.claim_id for c in state.negatives()],
                 "review_queue": [task.model_dump(mode="json") for task in tasks],
             },
@@ -87,6 +89,9 @@ def bio_compile_cmd(
     model: str = typer.Option("claude-sonnet-4.6", "--model", "-m"),
     route: str = typer.Option("local", "--route", help="local, external or agent"),
     watch: Path | None = typer.Option(None, "--watch", help="Local Retraction Watch CSV."),
+    manifest: bool = typer.Option(
+        False, "--manifest", help="Append a line naming omitted records and withheld counts."
+    ),
 ) -> None:
     """Emit only authorized scientific JSON Lines. Input files remain unchanged."""
     import csv
@@ -104,6 +109,7 @@ def bio_compile_cmd(
             reserved_output_tokens=reserve,
             model=model,
             route=cast(Route, route),
+            manifest=manifest,
         )
     except (BudgetExceededError, IntegrityError) as exc:
         typer.echo(str(exc), err=True)
@@ -113,6 +119,138 @@ def bio_compile_cmd(
         typer.echo("Invalid CTXBio input, route, budget or notice file.", err=True)
         raise typer.Exit(code=2) from None
     sys.stdout.write(result.text)
+
+
+@app.command("batches")
+def bio_batches_cmd(
+    ledger: Path = typer.Argument(..., help="Private ledger or CTXBio checkpoint."),
+    out: Path = typer.Option(..., "--out", help="New directory for batch-NNN.jsonl files."),
+    budget: int = typer.Option(..., "--budget", "-b"),
+    reserve: int = typer.Option(0, "--reserve"),
+    model: str = typer.Option("claude-sonnet-4.6", "--model", "-m"),
+    route: str = typer.Option("local", "--route", help="local, external or agent"),
+    skip_unavailable: bool = typer.Option(
+        False, "--skip-unavailable", help="Cover every record that can travel; report the rest."
+    ),
+) -> None:
+    """Write a complete review as numbered batches. Prints a private summary."""
+    from typing import cast
+
+    from ctxbudgeter import BudgetExceededError
+
+    from . import IntegrityError, Route, compile_batches, load_ledger
+
+    try:
+        state = load_ledger(ledger)
+        pages = compile_batches(
+            state,
+            token_budget=budget,
+            reserved_output_tokens=reserve,
+            model=model,
+            route=cast(Route, route),
+            skip_unavailable=skip_unavailable,
+        )
+        out.mkdir(mode=0o700)
+        for number, page in enumerate(pages, start=1):
+            (out / f"batch-{number:03d}.jsonl").write_text(page.text + "\n", encoding="utf-8")
+    except FileExistsError:
+        typer.echo("Output directory already exists. Choose a new path.", err=True)
+        raise typer.Exit(code=2) from None
+    except (BudgetExceededError, IntegrityError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
+    except (ValueError, OSError):
+        typer.echo("Invalid CTXBio input, route, budget or output path.", err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(
+        json.dumps(
+            {
+                "batches": len(pages),
+                "records_covered": len({k for p in pages for k in p.included}),
+                "tokens": [p.used_tokens for p in pages],
+                "withheld": dict(pages[0].withheld) if pages else {},
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command("resolve")
+def bio_resolve_cmd(
+    ledger: Path = typer.Argument(..., help="Private ledger or CTXBio checkpoint."),
+    claim: str = typer.Option(..., "--claim", help="Claim ID with a pending review."),
+    decision: str = typer.Option(..., "--decision", help="cleared or excluded"),
+    reviewer: str = typer.Option(..., "--reviewer"),
+    rationale: str = typer.Option(..., "--rationale"),
+    save: Path = typer.Option(..., "--save", help="New private checkpoint file."),
+    decided_on: str | None = typer.Option(None, "--date", help="ISO date of the decision."),
+) -> None:
+    """Record a researcher decision on every trigger currently holding one claim."""
+    from typing import Literal, cast
+
+    from . import load_ledger, save_checkpoint
+
+    if decision not in ("cleared", "excluded"):
+        typer.echo("Decision must be cleared or excluded.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        state = load_ledger(ledger).resolve_claim(
+            claim,
+            decision=cast(Literal["cleared", "excluded"], decision),
+            reviewer=reviewer,
+            rationale=rationale,
+            decided_on=decided_on,
+        )
+        save_checkpoint(state, save)
+    except FileExistsError:
+        typer.echo("Checkpoint already exists. Choose a new path.", err=True)
+        raise typer.Exit(code=2) from None
+    except (ValueError, OSError):
+        typer.echo(
+            "Cannot resolve: check the claim has a pending review and run metadata.", err=True
+        )
+        raise typer.Exit(code=2) from None
+    typer.echo(
+        json.dumps(
+            {"resolved": claim, "decision": decision, "pending": len(state.review_queue())},
+            indent=2,
+        )
+    )
+
+
+@app.command("refresh")
+def bio_refresh_cmd(
+    ledger: Path = typer.Argument(..., help="Private ledger or CTXBio checkpoint."),
+    save: Path = typer.Option(..., "--save", help="New private checkpoint file."),
+    crossref: bool = typer.Option(True, "--crossref/--no-crossref"),
+    europe_pmc: bool = typer.Option(True, "--europe-pmc/--no-europe-pmc"),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="List the identifiers that would be sent, then stop."
+    ),
+) -> None:
+    """Query Crossref and Europe PMC for notices. Sends only DOIs and PubMed IDs."""
+    from . import load_ledger, save_checkpoint
+    from .sources import identifiers, refresh
+
+    try:
+        state = load_ledger(ledger)
+        if dry_run:
+            dois, pmids = identifiers(state)
+            typer.echo(json.dumps({"dois": dois, "pmids": pmids}, indent=2))
+            return
+        state, report = refresh(state, crossref=crossref, europe_pmc=europe_pmc)
+        save_checkpoint(state, save)
+    except FileExistsError:
+        typer.echo("Checkpoint already exists. Choose a new path.", err=True)
+        raise typer.Exit(code=2) from None
+    except (ValueError, OSError):
+        typer.echo("Cannot refresh or save. Saving requires run metadata.", err=True)
+        raise typer.Exit(code=2) from None
+    summary = report.model_dump(exclude={"crossref_works", "europe_pmc_records"})
+    summary["pending"] = len(state.review_queue())
+    typer.echo(json.dumps(summary, indent=2))
+    if report.failures:
+        raise typer.Exit(code=4)
 
 
 @app.command("demo")

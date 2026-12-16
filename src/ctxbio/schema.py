@@ -155,12 +155,20 @@ class Claim(Record):
 
 
 class Protocol(Record):
-    """Hard requirements and soft costs for one research investigation."""
+    """Hard requirements and soft costs for one research investigation.
+
+    ``conflict_policy`` controls how comparable findings with different result
+    directions travel together. ``representative`` (default) pairs every claim
+    with the strongest live claim of each opposing direction, so disagreement is
+    always visible and a bundle stays small. ``all`` reproduces the 0.2 behaviour,
+    which joins every disagreeing claim in one indivisible group.
+    """
 
     required_ids: tuple[Text, ...] = ()
     evidence_fields: tuple[ProtectedField, ...] = ()
     risk_weight: float = Field(default=512.0, ge=0)
     latency_weight: float = Field(default=0.0, ge=0)
+    conflict_policy: Literal["representative", "all"] = "representative"
 
 
 class Notice(Record):
@@ -171,6 +179,22 @@ class Notice(Record):
     change: Change
     reference: Text
     watch_record_id: Text | None = None
+
+
+class Resolution(Record):
+    """A researcher's recorded decision about the review triggers of one claim.
+
+    ``cleared`` releases the claim from the listed notices. ``excluded`` keeps it
+    out of every compilation. Neither changes descendants, which need their own
+    review. A later notice with a new reference holds the claim again.
+    """
+
+    claim_id: Text
+    references: tuple[Text, ...] = Field(min_length=1)
+    decision: Literal["cleared", "excluded"]
+    reviewer: Text
+    rationale: Text
+    decided_on: Text | None = None
 
 
 class ResearchRun(Record):

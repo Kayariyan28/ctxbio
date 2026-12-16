@@ -26,6 +26,7 @@ jobs:
       - run: ctxbio bench
       - run: python examples/retraction.py
       - run: python examples/replay.py
+      - run: python benchmarks/real/evaluate.py --offline --out real-offline.json
       - if: matrix.python == '3.12' && runner.os == 'Linux'
         run: |
           ruff check src tests examples

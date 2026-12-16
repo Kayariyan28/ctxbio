@@ -32,7 +32,7 @@
       ],
       "phase": "initial",
       "route": "local",
-      "tokens": 453
+      "tokens": 477
     },
     {
       "budget": 2000,
@@ -46,7 +46,7 @@
       ],
       "phase": "initial",
       "route": "local",
-      "tokens": 545
+      "tokens": 569
     },
     {
       "budget": 64,
@@ -79,7 +79,7 @@
       ],
       "phase": "initial",
       "route": "agent",
-      "tokens": 453
+      "tokens": 477
     },
     {
       "budget": 2000,
@@ -92,7 +92,7 @@
       ],
       "phase": "initial",
       "route": "agent",
-      "tokens": 453
+      "tokens": 477
     },
     {
       "budget": 64,

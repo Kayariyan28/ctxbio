@@ -25,8 +25,10 @@ one JSON object per line, so another program can check the fields directly.
 | A conclusion loses its sources | Versioned source IDs and `depends_on` links | Traces the path from evidence through hypotheses, experiments and results to conclusions. |
 | A source changes | A notice or local Retraction Watch CSV | Holds the affected records for review and lists the inputs that remain unaffected. |
 | An agent repeats an unsuccessful approach | A stable `approach_id` and recorded outcomes | Recalls prior negative findings and requires a reason to retry the same approach. |
-| Reports disagree or reuse participants | Comparison groups, conflict links and cohort IDs | Keeps linked conflicting results together and flags shared cohorts. |
-| A handoff could expose restricted data | The destinations allowed for each record | Checks permissions and scans the selected fields. Original text stays in the local ledger. |
+| Reports disagree or reuse participants | Comparison groups, conflict links and cohort IDs | Sends each claim with the strongest claim of every opposing direction and the count per direction. Flags shared cohorts. |
+| A handoff could expose restricted data | The destinations allowed for each record | Checks permissions and scans the selected fields without blocking statistics, DOIs or registry IDs. Original text stays in the local ledger. |
+| A handoff leaves evidence out | `manifest=True` | Appends a line naming omitted authorized records and counting withheld ones. |
+| A researcher has reviewed a hold | A reviewer, decision and rationale | Clears or excludes the claim, keeps the decision in the checkpoint and still holds descendants for their own review. |
 | Another researcher needs to resume the work | Protocol, code and data versions, parameters and seed | Saves a checkpoint with the evidence history and checks its integrity on restore. |
 
 ### Where it fits
@@ -150,7 +152,7 @@ Compile again for every destination, after any change to the ledger, and before 
 - Use `protected_fields` for additional mandatory values on a claim or `Protocol.evidence_fields` for all evidence. For example, require age range, sample size, inference, effect size, follow-up and limitations when the protocol depends on them. Values such as `unknown` for direction or `unspecified` for inference fail if explicitly protected. All supplied scientific fields survive selection. The full `original` stays local.
 - Record hypotheses, experiments, results and conclusions as distinct nodes with statements. Results and conclusions need upstream IDs in `depends_on`. The graph rejects unknown references, duplicate IDs and dependency cycles.
 - Assign a shared `cohort_id` when participant reuse is known. The output warns against counting those records independently. The local audit groups selected IDs by repeated cohort. CTXBio neither infers overlap from text nor calculates pooled effects.
-- Connect conflicting findings with `contradicts` in either direction. Assign the same `comparison_id` only to results that merit joint interpretation. Different positive, negative, mixed or null directions in that group trigger joint selection. This is a conservative display rule. A null and a positive estimate may be statistically compatible.
+- Connect conflicting findings with `contradicts` in either direction. An explicit link always travels both ways. Assign the same `comparison_id` only to results that merit joint interpretation. When directions differ within the group, each claim brings the strongest sendable claim of every other direction: the highest `omission_risk`, then the largest sample, then the claim ID. Each line reports the count per direction in `comparison_directions`. Set `Protocol(conflict_policy="all")` to make the whole disagreeing group indivisible instead, as in 0.2.0. This is a conservative display rule. A null and a positive estimate may be statistically compatible.
 - Append records in the order learned with `state = state.append(claim)`. Give every experiment a stable `approach_id`. A later experiment using the same ID after a failed, null, negative or rejected finding needs a nonempty `retry_reason`. Results inherit approach IDs from their directly linked experiments. Use `state.negatives(approach_id)` for local history. An included retry brings prior live negative findings with it. Rejected records describe history and retain their status.
 
 ### Allocate context
@@ -166,9 +168,10 @@ Token limits apply to the evidence block under the selected TokenCounter backend
 
 ### When every study must be reviewed
 
-CTXBio 0.2.0 adds `compile_batches`. Install it with `python -m pip install --upgrade ctxbio`.
-Use the function with a reviewed ledger whose entire contents
-are authorized for one destination. The synthetic example below uses the local route.
+`compile_batches` covers every record. By default it refuses if any record is
+held or not authorized for the destination. Pass `skip_unavailable=True` to cover
+everything that can travel. Each batch's local `withheld` field lists the rest.
+The synthetic example below uses the local route.
 
 ```python
 import json
@@ -195,6 +198,20 @@ bundle that exceeds the remaining budget raises `BudgetExceededError`. An empty
 ledger yields no batches. The planner does not minimize call count. Allow for prompt
 overhead and verify the tokenizer before submitting text. Use the complete local
 data for statistical analysis, even when individual batches are sent to a model.
+
+### Tell the recipient what was left out
+
+```python
+from ctxbio import compile_scientific, example_ledger
+
+selection = compile_scientific(example_ledger(), token_budget=300, route="agent", manifest=True)
+print(selection.text.splitlines()[-1])   # {"ctxbio_manifest": {...}}
+```
+
+The manifest lists up to 50 omitted claim IDs, but only for records already
+authorized and scanned for this route. Pending reviews, exclusions, denied routes
+and scanner holds appear only as counts. The manifest counts toward the token
+budget. Without `manifest=True`, the output is unchanged from 0.2.0.
 
 ## Refresh sources and resume safely
 
@@ -259,7 +276,31 @@ Other databases are ignored. Keep a record of query scope, pagination and retrie
 date. Neither source proves that an unflagged paper is current. Keep original
 0.1.0 checkpoints for rollback. New snapshots include fields that 0.1.0 rejects.
 
-A review task lists its triggering notices and unaffected immediate inputs. Suspension does not assign a false truth value. After human appraisal, append new claims with fresh IDs, corrected source references and explicit new dependencies. Replace obsolete protocol requirements in a reviewed new ledger snapshot and retain the previous checkpoint. A source-wide hold still blocks new versions of the same DOI. A trusted reviewer must reconcile notices explicitly before re-enabling that source.
+A review task lists its triggering notices and unaffected immediate inputs. Suspension does not assign a false truth value. After human appraisal, record the decision.
+
+```python
+state = state.resolve_claim("trial", decision="cleared", reviewer="A. Researcher",
+                            rationale="Correction changes an author affiliation only.")
+```
+
+`cleared` releases the claim from the notices that held it at that moment.
+`excluded` keeps it out of every compilation, with reason `excluded_after_review`.
+Descendants inherit every ancestor trigger, even after the ancestor is cleared,
+so each derived claim needs its own decision. A notice with a new reference holds
+a cleared claim again. To rebuild a conclusion, append a new claim with a fresh
+ID and explicit new dependencies, and exclude the old one. `ctxbio resolve`
+does the same from the command line and always writes a new checkpoint.
+
+### Refresh from live sources
+
+`ctxbio refresh FILE --save NEW` queries Crossref's `updated-by` metadata and
+Europe PMC. It sends only the DOIs and PubMed IDs listed by `--dry-run`.
+Crossref types map conservatively: retraction, withdrawal, removal and partial
+retraction hold as `retracted`. Correction, erratum, corrigendum, addendum and
+clarification hold as `corrected`. An expression of concern holds as `concern`,
+`new_version` as `superseded`, and any unknown type as `concern`. Every failed
+lookup is reported, and the command exits with code 4. Save the report.
+An empty answer never shows that a paper is current.
 
 ### Trust boundaries
 

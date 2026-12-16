@@ -13,7 +13,17 @@ from urllib.parse import unquote
 
 from pydantic import model_validator
 
-from .schema import _PUBMED, Change, Claim, Notice, Protocol, Record, ResearchRun, Text
+from .schema import (
+    _PUBMED,
+    Change,
+    Claim,
+    Notice,
+    Protocol,
+    Record,
+    ResearchRun,
+    Resolution,
+    Text,
+)
 
 _DOI_URL = re.compile(r"https?://(?:dx\.)?doi\.org/([^?#]+)(?:[?#].*)?", re.I)
 
@@ -32,6 +42,28 @@ def _source(value: str) -> str:
         name = re.sub("%3c", "<", name, flags=re.I)
         name = re.sub("%3e", ">", name, flags=re.I)
     return name.casefold() if name.startswith("10.") and "/" in name else value
+
+
+def _identity(n: Notice) -> Notice | tuple[str, Change]:
+    """One Retraction Watch record may arrive from the CSV and from Crossref's API."""
+    return (n.watch_record_id, n.change) if n.watch_record_id else n
+
+
+# Crossref ``updated-by`` types. Unknown types hold conservatively as a concern.
+_CROSSREF: dict[str, Change] = {
+    "retraction": "retracted",
+    "partial_retraction": "retracted",
+    "withdrawal": "retracted",
+    "removal": "retracted",
+    "correction": "corrected",
+    "erratum": "corrected",
+    "corrigendum": "corrected",
+    "addendum": "corrected",
+    "clarification": "corrected",
+    "expression_of_concern": "concern",
+    "new_version": "superseded",
+    "reinstatement": "reinstated",
+}
 
 
 def _identifiers(claim: Claim) -> list[str]:
@@ -59,6 +91,7 @@ class Ledger(Record):
     notices: tuple[Notice, ...] = ()
     protocol: Protocol = Protocol()
     run: ResearchRun | None = None
+    resolutions: tuple[Resolution, ...] = ()
 
     @model_validator(mode="after")
     def validate_graph(self) -> Ledger:
@@ -67,6 +100,8 @@ class Ledger(Record):
             raise ValueError("duplicate claim ID")
         if set(self.protocol.required_ids).difference(index):
             raise ValueError("unknown protocol reference")
+        if {r.claim_id for r in self.resolutions}.difference(index):
+            raise ValueError("unknown resolution reference")
         for claim in self.claims:
             if set(claim.depends_on + claim.contradicts).difference(index):
                 raise ValueError("unknown research reference")
@@ -123,21 +158,52 @@ class Ledger(Record):
 
     def append(self, *claims: Claim) -> Ledger:
         """Record new observations without rewriting previous evidence."""
-        return Ledger(
-            claims=self.claims + claims, notices=self.notices, protocol=self.protocol, run=self.run
-        )
+        return self._with(claims=self.claims + claims)
 
     def update(self, *notices: Notice) -> Ledger:
         """Accumulate holds idempotently. No notice automatically clears a hold."""
-        return Ledger(
-            claims=self.claims,
-            notices=tuple(dict.fromkeys((*self.notices, *notices))),
-            protocol=self.protocol,
-            run=self.run,
+        return self._with(notices=tuple(dict.fromkeys((*self.notices, *notices))))
+
+    def _with(self, **changes: object) -> Ledger:
+        data = {
+            "claims": self.claims,
+            "notices": self.notices,
+            "protocol": self.protocol,
+            "run": self.run,
+            "resolutions": self.resolutions,
+        }
+        return Ledger(**(data | changes))  # type: ignore[arg-type]
+
+    def resolve(self, *resolutions: Resolution) -> Ledger:
+        """Record researcher decisions. Earlier decisions stay in the audit trail."""
+        return self._with(resolutions=self.resolutions + resolutions)
+
+    def resolve_claim(
+        self,
+        claim_id: str,
+        *,
+        decision: Literal["cleared", "excluded"],
+        reviewer: str,
+        rationale: str,
+        decided_on: str | None = None,
+    ) -> Ledger:
+        """Resolve every trigger currently holding one claim, and nothing later."""
+        task = {t.claim_id: t for t in self.review_queue()}.get(claim_id)
+        if task is None:
+            raise ValueError("claim has no pending review")
+        return self.resolve(
+            Resolution(
+                claim_id=claim_id,
+                references=tuple(dict.fromkeys(n.reference for n in task.triggers)),
+                decision=decision,
+                reviewer=reviewer,
+                rationale=rationale,
+                decided_on=decided_on,
+            )
         )
 
-    def review_queue(self) -> tuple[ReviewTask, ...]:
-        """Propagate all applicable notices through dependency edges, never conflict edges."""
+    def _triggers(self) -> tuple[dict[str, list[Notice]], dict[str, set[object]]]:
+        """Every notice affecting each claim, directly or through any ancestor."""
         index = self.index()
         by_source: dict[str, list[Notice]] = defaultdict(list)
         for notice in self.notices:
@@ -152,33 +218,90 @@ class Ledger(Record):
                         reference=c.claim_id,
                     )
                 )
-        tasks: dict[str, ReviewTask] = {}
+        raw: dict[str, list[Notice]] = {}
+        own: dict[str, set[object]] = {}
         for key in self.order():
             claim = index[key]
-            sources = _identifiers(claim)
             direct = [
                 n
-                for source in dict.fromkeys(sources)
+                for source in dict.fromkeys(_identifiers(claim))
                 for n in by_source[source]
                 if n.source_version in (None, claim.source_version)
             ]
-            upstream = [n for p in claim.depends_on if p in tasks for n in tasks[p].triggers]
-            if direct or upstream:
-                # One feed row may arrive through DOI, PMID and several parents.
-                # Preserve distinct records even when the publisher reused a notice DOI.
-                unique: dict[Notice | tuple[str, Change, str], Notice] = {}
-                for n in direct + upstream:
-                    identity = (
-                        (n.watch_record_id, n.change, n.reference) if n.watch_record_id else n
-                    )
-                    unique.setdefault(identity, n)
-                tasks[key] = ReviewTask(
+            upstream = [n for p in claim.depends_on for n in raw.get(p, ())]
+            # One feed row may arrive through DOI, PMID, Crossref and several parents.
+            unique: dict[Notice | tuple[str, Change], Notice] = {}
+            for n in direct + upstream:
+                unique.setdefault(_identity(n), n)
+            if unique:
+                raw[key] = list(unique.values())
+                own[key] = {_identity(n) for n in direct}
+        return raw, own
+
+    def _decisions(
+        self,
+    ) -> tuple[dict[str, list[Notice]], dict[str, Resolution], dict[str, set[object]]]:
+        """Apply researcher resolutions. Returns pending triggers, exclusions, direct IDs."""
+        raw, own = self._triggers()
+        # Every spelling of one Retraction Watch record resolves together.
+        aliases: dict[Notice | tuple[str, Change], set[str]] = defaultdict(set)
+        for n in (*self.notices, *(n for notices in raw.values() for n in notices)):
+            aliases[_identity(n)].add(n.reference)
+        cleared: dict[str, set[str]] = defaultdict(set)
+        excluded: dict[str, Resolution] = {}
+        for r in self.resolutions:
+            refs = set(r.references)
+            for n in raw.get(r.claim_id, ()):
+                if aliases[_identity(n)] & refs:
+                    if r.decision == "excluded":
+                        excluded[r.claim_id] = r
+                    else:
+                        cleared[r.claim_id].add(n.reference)
+        pending = {}
+        for key, notices in raw.items():
+            if key in excluded:
+                continue
+            left = [n for n in notices if not aliases[_identity(n)] & cleared[key]]
+            if left:
+                pending[key] = left
+        return pending, excluded, own
+
+    def review_queue(self) -> tuple[ReviewTask, ...]:
+        """Propagate notices through dependency edges, never conflict edges.
+
+        Descendants inherit every ancestor trigger, even after the ancestor is
+        cleared, so each derived claim is reassessed by a researcher.
+        """
+        pending, _, own = self._decisions()
+        index = self.index()
+        tasks = []
+        for key in self.order():
+            if key not in pending:
+                continue
+            direct = any(_identity(n) in own[key] for n in pending[key])
+            tasks.append(
+                ReviewTask(
                     claim_id=key,
-                    triggers=tuple(unique.values()),
-                    unaffected_inputs=tuple(p for p in claim.depends_on if p not in tasks),
+                    triggers=tuple(pending[key]),
+                    unaffected_inputs=tuple(p for p in index[key].depends_on if p not in pending),
                     action="check_source" if direct else "reassess",
                 )
-        return tuple(tasks.values())
+            )
+        return tuple(tasks)
+
+    def excluded(self) -> tuple[str, ...]:
+        """Claims a researcher excluded after review. They never reach a model."""
+        _, excluded, _ = self._decisions()
+        return tuple(k for k in self.order() if k in excluded)
+
+    def held(self) -> dict[str, str]:
+        """Claims unavailable to any compilation, with the local reason."""
+        pending, excluded, _ = self._decisions()
+        return {
+            k: "excluded_after_review" if k in excluded else "pending_review"
+            for k in self.order()
+            if k in pending or k in excluded
+        }
 
     def _source_map(self) -> dict[str, set[str]]:
         targets: dict[str, set[str]] = defaultdict(set)
@@ -227,6 +350,43 @@ class Ledger(Record):
                         reference=f"https://europepmc.org/article/MED/{pmid}",
                     )
                 )
+        return self.update(*changes)
+
+    def import_crossref(self, works: Iterable[Mapping[str, object]]) -> Ledger:
+        """Apply ``updated-by`` notices from saved Crossref REST ``message`` objects.
+
+        Crossref includes Retraction Watch records and publisher-deposited
+        updates. Records with a Retraction Watch ID deduplicate against the CSV.
+        """
+        targets = self._source_map()
+        changes = []
+        for work in works:
+            if not isinstance(work, Mapping) or not isinstance(work.get("DOI"), str):
+                raise ValueError("invalid Crossref work")
+            updates = work.get("updated-by") or []
+            if not isinstance(updates, list):
+                raise ValueError("invalid Crossref updated-by list")
+            sources = self._targets(targets, str(work["DOI"]), "")
+            for update in updates:
+                if not isinstance(update, Mapping) or not isinstance(update.get("type"), str):
+                    raise ValueError("invalid Crossref update")
+                kind = _CROSSREF.get(str(update["type"]).strip().casefold(), "concern")
+                doi = str(update.get("DOI") or "").strip()
+                record = str(update.get("record-id") or "").strip()
+                origin = str(update.get("source") or "crossref").strip()
+                if record:
+                    ref = f"Retraction Watch/{doi} / record {record}" if doi else record
+                else:
+                    ref = f"Crossref {origin}/{doi or update['type']}"
+                for source in sources:
+                    changes.append(
+                        Notice(
+                            source_id=source,
+                            change=kind,
+                            reference=ref,
+                            watch_record_id=record or None,
+                        )
+                    )
         return self.update(*changes)
 
     def import_watch(self, lines: Iterable[str]) -> Ledger:

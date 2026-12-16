@@ -6,8 +6,8 @@ authors:
   - family-names: Dey
     given-names: Karan Chandra
     affiliation: K28 Design Lab
-version: 0.2.0
-date-released: 2026-12-15
+version: 0.3.0
+date-released: 2026-12-16
 license: MIT
 repository-code: "https://github.com/Kayariyan28/ctxbio"
 keywords:

@@ -1,6 +1,6 @@
 # CTXBio · Preserving evidence under a context budget
 
-**Technical whitepaper, version 0.1.0** · Karan Chandra Dey · K28 Design Lab · December 2026
+**Technical whitepaper, version 0.1.0 · addendum for 0.3.0 in section 8** · Karan Chandra Dey · K28 Design Lab · December 2026
 
 ## Abstract
 
@@ -119,3 +119,34 @@ exact small-graph solver and measure downstream errors under blinded review.
 Source code and fixtures are distributed under the [MIT license](../LICENSE).
 See [CITATION.cff](../CITATION.cff) for versioned citation metadata and the
 [security policy](../SECURITY.md) for trust assumptions.
+
+## 8. Addendum for 0.3.0
+
+**Conflict representatives.** Under the 0.1 relation, a comparison group of size k
+with two or more directions forms one connected component. Every closure is the
+whole group, so a 48-study review was indivisible. In 0.3.0 the default relation
+is directed. For each claim c in a disagreeing group and each other direction d,
+c links to one representative r(d). That is the sendable claim of direction d
+with the highest omission risk, then the largest sample, then the smallest ID.
+The closure of any claim therefore has at most one member per direction plus its
+own dependencies. Any selected subset of the group still shows every direction.
+Each line carries the count per direction, so the size of the disagreement is
+visible even when a representative stands in for it. The undirected clique is
+kept as `conflict_policy="all"`.
+
+**Omission manifest.** The objective J(S) penalizes omitted risk, but in 0.1 the
+recipient could not observe omission. With `manifest=True`, the serialized output
+ends with a line naming omitted authorized IDs (up to 50) and counting withheld
+records by reason. It is included in T(S) and in the rollback loop.
+
+**Resolutions.** Let N(v) be the triggers of v after inheritance. A resolution
+for v removes the triggers whose identity it names from v only. Descendants keep
+N(v) through inheritance. Exclusion places v in a held set that propagates by the
+existing closure rule. Identity is the Retraction Watch record ID and notice type
+when present, otherwise the notice itself.
+
+**Evaluation.** Section 6 used one synthetic fixture. The
+[real-data evaluation](../benchmarks/real/README.md) uses 13 claims curated from
+published papers, three independent notice sources, 783 confidence-interval
+statements from 2,196 trial abstracts, two public meta-analyses checked against
+metafor and a 22,000-node timing study.
