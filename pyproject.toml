@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ctxbio"
-version = "0.4.0"
+version = "0.5.0"
 description = "Scientific context integrity for autonomous AI research agents. Preserve provenance, uncertainty, conflicting findings and reproducible research state across model calls."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -32,7 +32,9 @@ dependencies = ["ctxbudgeter>=0.4.1,<1", "pydantic>=2.6,<3", "typer>=0.16,<1"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.9", "mypy>=1.14", "build", "twine", "mcp>=2,<3", "anthropic>=2.21,<3"]
 tiktoken = ["ctxbudgeter[tiktoken]>=0.4.1,<1"]
 mcp = ["mcp>=2,<3"]
-extract = ["anthropic>=2.21,<3"]
+# Only the Claude drafter needs an SDK. Local and OpenAI-compatible drafters use the standard library.
+claude = ["anthropic>=2.21,<3"]
+extract = ["anthropic>=2.21,<3"]  # 0.4.0 name, kept as an alias of claude
 
 [project.scripts]
 ctxbio = "ctxbio.cli:app"

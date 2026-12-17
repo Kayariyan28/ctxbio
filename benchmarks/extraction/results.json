@@ -41,5 +41,44 @@
     "numbers_accepted": 0.9984,
     "decimals_changed_by_one_last_digit": 2258,
     "changes_caught": 0.9557
+  },
+  "drafters": {
+    "ollama:qwen3:4b": {
+      "local": true,
+      "all_drafts": {
+        "items": 529,
+        "answered": 529,
+        "accuracy": 0.8072,
+        "accuracy_when_answered": 0.8072,
+        "macro_f1": 0.8047
+      },
+      "verified_drafts": {
+        "items": 336,
+        "answered": 336,
+        "accuracy": 0.7946,
+        "accuracy_when_answered": 0.7946,
+        "macro_f1": 0.7913
+      },
+      "verification_pass_rate": 0.6352,
+      "wrong_but_verified": 69,
+      "verification_problems": {
+        "sample_size": 114,
+        "outcome_change contradicts the point estimate": 34,
+        "ci_high": 33,
+        "ci_low": 31,
+        "point_estimate": 22,
+        "evidence_quote is not verbatim in the abstract": 21,
+        "point estimate lies outside its confidence interval": 16,
+        "age_low": 11,
+        "significance contradicts the 95% CI, which excludes the null": 10,
+        "significance contradicts the 95% CI, which includes the null": 9,
+        "age_high": 8,
+        "confidence limits are not ordered": 5,
+        "age range is not ordered": 1
+      },
+      "errors": {},
+      "median_seconds_per_item_this_run": 34.6,
+      "workers": 4
+    }
   }
 }

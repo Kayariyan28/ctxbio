@@ -1,5 +1,11 @@
 # Claim extraction benchmark · Evidence Inference 2.0
 
+**Result.** A local 4-billion-parameter open-weights model (`qwen3:4b`) read 80.7%
+of doctor-labelled trial results correctly, against 42.7% for keyword rules. The
+verifier blocked every draft with a number not printed in the abstract (26% of
+drafts). It cannot tell a correct reading from a wrong one, so a researcher still
+reviews each claim.
+
 **What it measures.** Two questions decide whether model-drafted claims can be used:
 
 1. **Does the model read the result correctly?** This is scored against doctors' labels.
@@ -51,27 +57,55 @@ Building this benchmark found two bugs before release:
 
 ### Reading the result
 
-| Method | Items | Answered | Accuracy | Accuracy when answered | Macro-F1 |
-|---|---:|---:|---:|---:|---:|
-| Deterministic rules (no model) | 529 | 276 | 42.7% | 81.9% | 0.557 |
-| `claude-opus-5-5` drafts + verification | not run | — | — | — | — |
+| Method | Runs where | Items | Accuracy | Macro-F1 |
+|---|---|---:|---:|---:|
+| Deterministic rules (no model) | Local | 529 | 42.7% (answers only 276) | 0.557 |
+| `qwen3:4b` through Ollama, thinking off (default backend) | Local, 4B open weights | 529 | **80.7%** (427 / 529) | **0.805** |
+| `claude-opus-5-5` (optional backend) | Anthropic API | not run | — | — |
 
-The rules show that keyword matching answers only about half the questions.
-That is why drafting needs a model, and why every model draft needs checking.
+The doctors agree on 99.7% of these items, so 80.7% is well below human level.
+The local model answered every item without a schema or backend error. It took
+about 35 s per item with four concurrent requests on an Apple-silicon laptop
+with 48 GB of memory.
 
-**The model row has not been run yet.** The session that built this had no Anthropic
-credentials. To fill it in, about 530 short requests, run:
+**What verification does and does not do.** Splitting the `qwen3:4b` drafts by the
+verifier's decision:
+
+| | Label correct | Label wrong | Accuracy |
+|---|---:|---:|---:|
+| Passed verification (336) | 267 | 69 | 79.5% |
+| Rejected (193) | 160 | 33 | 82.9% |
+
+- **Numbers.** 138 drafts (26%) contained a number not printed in the abstract,
+  usually a sample size the model added up itself despite the instruction not
+  to calculate. The verifier stopped all of them, so none of those numbers can
+  reach a claim or a pooled estimate.
+- **Reading.** Verification does not catch a misread direction or significance.
+  The two groups are about equally accurate. The wrong labels were 42
+  increased/decreased swaps, often where an outcome is a reduction, such as a pain
+  score. A further 49 significant results were called non-significant, and 11
+  the other way round.
+
+That is why every draft is stored as `unreviewed` and local-only. A model makes
+the first pass over hundreds of abstracts. A researcher confirms the direction
+and significance before any agent sees a claim.
+
+Errors that verification caught, by type: sample size not printed (114),
+direction contradicting the point estimate (34), confidence limits not printed
+(64), point estimate not printed (22), quote not verbatim (21), estimate outside
+its interval (16), significance contradicting the interval (19), ages (20).
+
+Reproduce the local row with no account and no cost:
 
 ```bash
-python -m pip install "ctxbio[extract]"
-ant auth login                      # or set ANTHROPIC_API_KEY
-python benchmarks/extraction/evaluate.py --data DIR --limit 1000 --model
+ollama pull qwen3:4b
+python benchmarks/extraction/evaluate.py --data DIR --limit 1000 --model --workers 4
 ```
 
-This writes accuracy for all drafts and for verified drafts only. It also writes the
-verification pass rate, the count of drafts that passed verification yet carried a
-wrong label (`wrong_but_verified`), and the problems found. Raw model output is
-cached in DIR, so scoring can be repeated without new requests.
+Other backends add their own row to `results.json`: `--backend openai --base-url
+URL --model-name NAME` for llama.cpp, LM Studio, vLLM or a hosted API, and
+`--backend claude` with `ctxbio[claude]` and an Anthropic sign-in. Drafts are
+cached per backend and model in DIR, so scoring can be rerun without new requests.
 
 ## Limitations
 

@@ -22,6 +22,18 @@ while a researcher reviews them.
 
 [Run the demo](#run-the-demo) · [Batch a review](#batch-a-review) · [Resolve a review](#resolve-a-review) · [Refresh live sources](#refresh-from-live-sources) · [Real-data results](#real-data-results) · [Limitations](#limitations) · [Guide](https://github.com/Kayariyan28/ctxbio/blob/main/docs/guide.md) · [CTXBioBench](#ctxbiobench) · [Whitepaper](https://github.com/Kayariyan28/ctxbio/blob/main/docs/whitepaper.md) · [Roadmap](https://github.com/Kayariyan28/ctxbio/blob/main/ROADMAP.md)
 
+## What's new in 0.5.0
+
+**Claim drafting runs on a local open-weights model by default.** `ctxbio extract`
+uses Ollama unless you choose another backend, so abstracts never leave your machine
+and there is no per-call cost. Any OpenAI-compatible server or hosted API
+(`--backend openai`) and Claude (`--backend claude`) are optional. On 529 trial
+results labelled by two or more doctors, local `qwen3:4b` read 80.7% correctly,
+against 42.7% for keyword rules. The verifier blocked every draft with a number not
+printed in the abstract (26% of drafts). It cannot tell a correct reading from a
+wrong one, so drafts stay unreviewed until a researcher checks them.
+[Extraction benchmark](https://github.com/Kayariyan28/ctxbio/blob/main/benchmarks/extraction/README.md)
+
 ## What's new in 0.4.0
 
 **From hand-written JSON to an agent workflow.** 0.4.0 addresses the five limits
@@ -70,21 +82,22 @@ CTXBio does not extract papers, establish medical truth or certify that data is 
 Use Python 3.10 or newer in a fresh virtual environment. Install [CTXBio from PyPI](https://pypi.org/project/ctxbio/) and run the built-in demo.
 
 ```bash
-python -m pip install --upgrade ctxbio==0.4.0
+python -m pip install --upgrade ctxbio==0.5.0
 ctxbio --version
 ctxbio demo
 ```
 
 If your shell cannot find the command, use `python -m ctxbio demo`.
-For a source install, use the [v0.4.0 tag](https://github.com/Kayariyan28/ctxbio/tree/v0.4.0)
-with `python -m pip install "ctxbio @ git+https://github.com/Kayariyan28/ctxbio.git@v0.4.0"`
+For a source install, use the [v0.5.0 tag](https://github.com/Kayariyan28/ctxbio/tree/v0.5.0)
+with `python -m pip install "ctxbio @ git+https://github.com/Kayariyan28/ctxbio.git@v0.5.0"`
 or run `python -m pip install .` inside a local clone.
 
-**Upgrading?** Version 0.4.0 reads every earlier ledger and checkpoint. Earlier
+**Upgrading?** Every version reads earlier ledgers and checkpoints. Earlier
 versions reject checkpoints written by newer ones, so keep old checkpoints if you
-may need to roll back. In 0.4.0, `ctxbio refresh` takes `--source` in place of
-`--crossref` and `--europe-pmc`. Optional extras are `ctxbio[extract]` (Anthropic
-SDK), `ctxbio[mcp]` (MCP server) and `ctxbio[tiktoken]`.
+may need to roll back. In 0.5.0, `ctxbio extract` drafts with a local Ollama model
+unless you pass `--backend claude` or `--backend openai`. Optional extras are
+`ctxbio[claude]` (Anthropic SDK, also available as `ctxbio[extract]`),
+`ctxbio[mcp]` (MCP server) and `ctxbio[tiktoken]`.
 
 The demo uses the [bundled fictional study](https://github.com/Kayariyan28/ctxbio/blob/main/src/ctxbio/example.json).
 It restores a checkpoint in memory, applies a retraction and compiles a second handoff.
@@ -153,7 +166,7 @@ The checkpoint still contains all four original records. To replay the review, r
 | `ctxbio batches FILE -b TOKENS --out NEW_DIR [--route ROUTE] [--skip-unavailable]` | Write a complete review as numbered JSONL batches | Only the authorized recipient |
 | `ctxbio resolve FILE --claim ID --decision cleared\|excluded --reviewer NAME --rationale TEXT --save NEW_FILE` | Record a researcher decision on a held claim | Private checkpoint |
 | `ctxbio refresh FILE --save NEW_FILE [--source NAME ...] [--dry-run]` | Query Crossref, Europe PMC, PubMed and OpenAlex with DOIs and PMIDs only | Private checkpoint and report |
-| `ctxbio extract --pmid ID ... --out NEW_JSON [--into FILE --save NEW_FILE]` | Draft claims from abstracts and verify them in code | Private drafts and checkpoint |
+| `ctxbio extract --pmid ID ... --out NEW_JSON [--backend ollama\|openai\|claude] [--into FILE --save NEW_FILE]` | Draft claims from abstracts with a local or hosted model, and verify them in code | Private drafts and checkpoint |
 | `ctxbio mcp FILE --route ROUTE [--max-budget N] [--allow-append] [--allow-refresh]` | Serve the ledger to an agent over MCP (stdio) | Only the fixed route |
 | `ctxbio bench [--json]` | Run the synthetic regression suite | Local report or CI |
 
@@ -300,21 +313,31 @@ From the CLI, run `ctxbio resolve day-7.json --claim trial --decision cleared --
 
 ## Draft claims from abstracts
 
+By default a local open-weights model drafts, so no text leaves your machine.
+
 ```bash
-python -m pip install "ctxbio[extract]"
-ant auth login                      # or set ANTHROPIC_API_KEY
+ollama pull qwen3:4b                # once; https://ollama.com
 ctxbio extract --pmid 33031652 --pmid 32678530 --out drafts.json \
     --into day-9.json --save day-10.json
 ```
 
-The model copies numbers and a supporting quote for each comparison, and never
-calculates. Code rejects any draft whose quote or numbers are not printed in the
+Any OpenAI-compatible server or hosted API works through `--backend openai`, and
+Claude through `--backend claude`:
+
+```bash
+ctxbio extract --backend openai --base-url http://localhost:8080/v1 --model local --pmid 33031652 --out drafts.json
+ctxbio extract --backend openai --base-url https://api.example.com/v1 --model NAME --api-key-env EXAMPLE_API_KEY --pmid 33031652 --out drafts.json
+python -m pip install "ctxbio[claude]" && ctxbio extract --backend claude --pmid 33031652 --out drafts.json
+```
+
+Whichever model drafts, it copies numbers and a supporting quote for each
+comparison, and never calculates. Code rejects any draft whose quote or numbers are not printed in the
 abstract, or whose significance or direction contradicts its confidence interval.
 Code also computes the analysis-scale estimate and standard error. Rejected drafts
 stay in `drafts.json` with the reasons. Verified ones join the ledger as
 `unreviewed`, with `routes=("local",)`, until a researcher reviews them and grants
-a route. Server-side refusal fallbacks are on, because biomedical text can trigger
-safety screening.
+a route. With Claude, server-side refusal fallbacks are on, because biomedical
+text can trigger safety screening. [Backend details](https://github.com/Kayariyan28/ctxbio/blob/main/docs/guide.md#draft-claims-from-abstracts)
 
 ## Connect an agent over MCP
 

@@ -158,7 +158,6 @@ def test_cli_extract_appends_only_verified_drafts(tmp_path, monkeypatch):
 
     from typer.testing import CliRunner
 
-    import ctxbio.extract as ex
     import ctxbio.sources as src
     from ctxbio import ResearchRun, load_ledger, save_checkpoint
     from ctxbio.cli import app
@@ -176,9 +175,15 @@ def test_cli_extract_appends_only_verified_drafts(tmp_path, monkeypatch):
             }
         },
     )
-    monkeypatch.setattr(
-        ex, "draft_comparisons", lambda *a, **k: [comparison(), comparison(point_estimate=0.71)]
-    )
+    import ctxbio.drafters as dr
+
+    class Canned:
+        name = "test:canned"
+
+        def draft(self, abstract, focus=None):
+            return [comparison(), comparison(point_estimate=0.71)]
+
+    monkeypatch.setattr(dr, "make_drafter", lambda *a, **k: Canned())
     base = tmp_path / "base.json"
     save_checkpoint(
         Ledger(claims=(), run=ResearchRun(protocol_version="p", code_version="c")), base
@@ -199,6 +204,7 @@ def test_cli_extract_appends_only_verified_drafts(tmp_path, monkeypatch):
     )
     assert out.exit_code == 0, out.output
     assert _json.loads(out.stdout) == {
+        "backend": "test:canned",
         "papers": 1,
         "verified_drafts": 1,
         "appended_as_unreviewed": 1,

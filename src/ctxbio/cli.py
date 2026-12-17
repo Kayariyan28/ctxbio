@@ -271,15 +271,46 @@ def bio_extract_cmd(
     out: Path = typer.Option(..., "--out", help="New JSON file for drafts and their problems."),
     into: Path | None = typer.Option(None, "--into", help="Ledger to append verified drafts to."),
     save: Path | None = typer.Option(None, "--save", help="New checkpoint for --into."),
-    model: str = typer.Option("claude-opus-5-5", "--model", "-m"),
-    effort: str = typer.Option("medium", "--effort", help="low, medium, high, xhigh or max"),
+    backend: str = typer.Option(
+        "ollama",
+        "--backend",
+        help="ollama (local, default), openai (any compatible server) or claude",
+    ),
+    model: str | None = typer.Option(None, "--model", "-m", help="Model name for the backend."),
+    base_url: str | None = typer.Option(
+        None, "--base-url", help="Server URL, e.g. http://localhost:8080/v1 for llama-server."
+    ),
+    api_key_env: str | None = typer.Option(
+        None, "--api-key-env", help="Name of the environment variable holding a hosted API key."
+    ),
+    effort: str = typer.Option("medium", "--effort", help="Claude only: low to max."),
 ) -> None:
-    """Draft claims from abstracts with a model, verified against the text. Needs ctxbio[extract]."""
+    """Draft claims from abstracts with a model, verified against the text.
+
+    The default backend is a local open-weights model through Ollama, so no text
+    leaves the machine. Claude needs ctxbio[claude].
+    """
     from typing import Literal, cast
 
     from . import load_ledger, save_checkpoint
+    from .drafters import DraftError, make_drafter
     from .extract import ExtractionRefused, draft_claims
     from .sources import fetch_abstracts
+
+    if backend not in ("ollama", "openai", "claude"):
+        typer.echo("Backend must be ollama, openai or claude.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        drafter = make_drafter(
+            cast(Literal["ollama", "openai", "claude"], backend),
+            model=model,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            effort=cast(Literal["low", "medium", "high", "xhigh", "max"], effort),
+        )
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from None
 
     if (into is None) != (save is None):
         typer.echo("Use --into and --save together.", err=True)
@@ -305,16 +336,16 @@ def bio_extract_cmd(
                 paper["abstract"],
                 source_id=source,
                 pubmed_id=int(key[5:]),
-                model=model,
-                effort=cast(Literal["low", "medium", "high", "xhigh", "max"], effort),
+                drafter=drafter,
             )
         except ModuleNotFoundError:
-            typer.echo(
-                'Install the extract extra: python -m pip install "ctxbio[extract]"', err=True
-            )
+            typer.echo('The Claude backend needs: python -m pip install "ctxbio[claude]"', err=True)
             raise typer.Exit(code=2) from None
         except ExtractionRefused:
             report[key] = {"error": "the model declined this abstract"}
+            continue
+        except DraftError as exc:
+            report[key] = {"error": str(exc)}
             continue
         report[key] = [
             {
@@ -327,7 +358,11 @@ def bio_extract_cmd(
         ]
         accepted += [d.claim for d in drafts if d.accepted and d.claim is not None]
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    summary: dict[str, object] = {"papers": len(pmid), "verified_drafts": len(accepted)}
+    summary: dict[str, object] = {
+        "backend": drafter.name,
+        "papers": len(pmid),
+        "verified_drafts": len(accepted),
+    }
     if into is not None and save is not None:
         try:
             state = load_ledger(into).append(*accepted)

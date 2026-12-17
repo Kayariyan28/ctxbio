@@ -216,36 +216,61 @@ budget. Without `manifest=True`, the output is unchanged from 0.2.0.
 ## Draft claims from abstracts
 
 Writing claims by hand does not scale past a few dozen papers. `ctxbio.extract`
-asks a model to draft them and then checks every draft in code.
+asks a model to draft them, then checks every draft in code. Which model drafts
+is your choice. Verification is the same for all of them.
+
+| Backend | Runs where | Needs | Use when |
+|---|---|---|---|
+| `ollama` (default) | Your machine | [Ollama](https://ollama.com) and a pulled model, for example `ollama pull qwen3:4b` | Text must not leave the machine, or you want no per-call cost |
+| `openai` | A local server (llama.cpp `llama-server`, LM Studio, vLLM) or any hosted OpenAI-compatible API | `--base-url`. For a hosted API, `--api-key-env NAME` | You already serve a model, or prefer another provider |
+| `claude` | Anthropic API | `pip install "ctxbio[claude]"` and `ant auth login` or `ANTHROPIC_API_KEY` | You want Claude, with refusal fallbacks for biomedical text |
 
 ```bash
-python -m pip install "ctxbio[extract]"
-ant auth login                      # or set ANTHROPIC_API_KEY
+ollama pull qwen3:4b
 ctxbio extract --pmid 33031652 --pmid 32678530 --out drafts.json \
     --into review.checkpoint.json --save review-2.checkpoint.json
+
+# llama.cpp, LM Studio or vLLM on this machine
+ctxbio extract --backend openai --base-url http://localhost:8080/v1 --model local --pmid 33031652 --out drafts.json
+
+# Claude
+ctxbio extract --backend claude --pmid 33031652 --out drafts.json
 ```
 
-The model (default `claude-opus-5-5`) returns one structured record per reported
-comparison. It copies numbers and a supporting quote exactly as printed and never
-calculates. Code then rejects any draft whose quote is not verbatim in the abstract,
-whose estimate, confidence limits, sample size or ages are not printed there,
-whose stated significance contradicts its 95% interval, or whose direction
-contradicts its point estimate. Code also computes `estimate` and `standard_error`
-on the analysis scale (log for ratios) from the copied interval.
+Every backend gets the same instructions and the same JSON schema, enforced by
+the backend where it can be: Ollama's `format`, OpenAI-style `response_format`,
+or Claude's structured output. The model copies numbers and a supporting quote
+exactly as printed and never calculates. Code then rejects any draft whose quote
+is not verbatim in the abstract (whitespace and PubMed's `+/-` and `degrees`
+renderings aside), whose estimate, confidence limits, sample size or ages are
+not printed there, or whose significance or direction contradicts its 95%
+interval. Code also computes `estimate` and `standard_error` on the analysis
+scale (log for ratios) from the copied interval.
 
 Verified drafts become claims with `evidence_status="unreviewed"` and
 `routes=("local",)`. No agent sees them until a researcher reviews them and grants
-a route. Rejected drafts stay in `drafts.json` with their problems. Server-side
-refusal fallbacks are on, because biomedical text can trigger a model's safety
-screening. `result_direction` describes the outcome under the intervention:
-`positive` means it increased and `negative` that it decreased, whether or not
-that is a benefit.
+a route. Rejected drafts stay in `drafts.json` with their problems. A backend that
+returns malformed JSON is reported for that paper, and the rest continue.
+`result_direction` describes the outcome under the intervention: `positive`
+means it increased, `negative` that it decreased and `null` that the difference
+was not significant, whether or not that is a benefit.
 
-In Python, `draft_claims(abstract, source_id=..., pubmed_id=...)` returns `Draft`
-objects with `.accepted`, `.problems` and `.claim`. Pass `comparisons=` to verify
-saved model output again without a new call. The
-[extraction benchmark](../benchmarks/extraction/README.md) scores this against
-double-annotated trial reports.
+In Python, pass any object with a `name` and a `draft(abstract, focus)` method:
+
+```python
+from ctxbio.drafters import OllamaDrafter, OpenAICompatibleDrafter, ClaudeDrafter
+from ctxbio.extract import draft_claims
+
+drafts = draft_claims(abstract, source_id="10.1056/NEJMoa2022926", pubmed_id=33031652,
+                      drafter=OllamaDrafter("qwen3:4b"))
+```
+
+Reasoning models run with thinking off by default. On `qwen3:4b` this took about
+10 s per abstract, against about 8 minutes with thinking on. Pass
+`OllamaDrafter(model, think=True)` to compare. Pass `comparisons=` to verify saved
+output again without a new call. The
+[extraction benchmark](../benchmarks/extraction/README.md) scores each backend
+against double-annotated trial reports.
 
 ## Pool a comparison locally
 

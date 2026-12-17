@@ -6,12 +6,14 @@ Labels: significantly increased, significantly decreased, no significant differe
 
 Methods:
 - ``rules``: a deterministic keyword and statistics baseline. No model.
-- ``model``: ``ctxbio.extract`` drafts with the given focus, then code verification.
-  Needs ``pip install "ctxbio[extract]"`` and Anthropic credentials. Raw model output
-  is cached, so scoring can be rerun for free and audited.
+- ``--model``: a ``ctxbio.drafters`` backend drafts with the given focus, then code
+  verifies. ``--backend ollama`` (default, local), ``openai`` (any compatible
+  server) or ``claude``. Raw output is cached per backend and model, so scoring
+  can be rerun for free and audited. Results for each backend accumulate.
 
 Usage:
-    python benchmarks/extraction/evaluate.py --data DIR [--limit 200] [--model] [--out results.json]
+    python benchmarks/extraction/evaluate.py --data DIR [--limit 200] [--model]
+        [--backend ollama|openai|claude] [--model-name NAME] [--base-url URL]
 
 DIR must contain annotations_merged.csv, prompts_merged.csv and test_article_ids.txt
 from https://github.com/jayded/evidence-inference/tree/master/annotations.
@@ -26,10 +28,13 @@ import html
 import json
 import random
 import re
+import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ctxbio.drafters import make_drafter
 from ctxbio.extract import (
     DraftComparison,
     draft_comparisons,
@@ -186,9 +191,15 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=200)
     parser.add_argument("--seed", type=int, default=13)
-    parser.add_argument("--model", action="store_true", help="Run the model extractor (billed).")
-    parser.add_argument("--model-name", default="claude-opus-5-5")
-    parser.add_argument("--effort", default="medium")
+    parser.add_argument("--model", action="store_true", help="Run a drafter on every item.")
+    parser.add_argument("--backend", default="ollama", choices=["ollama", "openai", "claude"])
+    parser.add_argument(
+        "--model-name", default=None, help="Defaults to qwen3:4b or claude-opus-5-5."
+    )
+    parser.add_argument("--base-url", default=None)
+    parser.add_argument("--api-key-env", default=None)
+    parser.add_argument("--effort", default="medium", help="Claude only.")
+    parser.add_argument("--workers", type=int, default=1, help="Concurrent requests.")
     parser.add_argument("--out", type=Path, default=HERE / "results.json")
     args = parser.parse_args()
 
@@ -233,30 +244,47 @@ def main() -> None:
 
     report["verifier_on_real_evidence"] = verifier_check(sample, abstracts)
 
+    previous = json.loads(args.out.read_text()) if args.out.exists() else {}
+    report["drafters"] = previous.get("drafters", {})
     if args.model:
-        raw_path = args.data / f"model-{args.model_name}-{args.effort}.json"
+        drafter = make_drafter(
+            args.backend,
+            model=args.model_name,
+            base_url=args.base_url,
+            api_key_env=args.api_key_env,
+            effort=args.effort,
+        )
+        slug = re.sub(r"[^A-Za-z0-9.]+", "-", drafter.name)
+        raw_path = args.data / f"drafts-{slug}.json"
         raw = json.loads(raw_path.read_text()) if raw_path.exists() else {}
-        for item in sample:
-            if item["prompt_id"] in raw:
-                continue
+        seconds: list[float] = []
+        lock = threading.Lock()
+
+        def run(item: dict) -> None:
             focus = {k: item[k] for k in ("intervention", "comparator", "outcome")}
+            started = time.perf_counter()
             try:
-                found = draft_comparisons(
-                    abstracts[item["pmcid"]],
-                    focus=focus,
-                    model=args.model_name,
-                    effort=args.effort,  # type: ignore[arg-type]
-                )
-                raw[item["prompt_id"]] = [c.model_dump() for c in found]
+                found = draft_comparisons(abstracts[item["pmcid"]], focus=focus, drafter=drafter)
+                result: object = [c.model_dump() for c in found]
             except Exception as exc:  # recorded and scored as unanswered
-                raw[item["prompt_id"]] = {"error": type(exc).__name__}
-            raw_path.write_text(json.dumps(raw))
+                result = {"error": type(exc).__name__}
+            with lock:
+                raw[item["prompt_id"]] = result
+                seconds.append(time.perf_counter() - started)
+                raw_path.write_text(json.dumps(raw))
+
+        todo = [i for i in sample if i["prompt_id"] not in raw]
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            list(pool.map(run, todo))
         pairs, verified, unsafe, problems = [], [], 0, collections.Counter()
+        errors = collections.Counter()
         for item in sample:
             out = raw.get(item["prompt_id"])
             label = None
             ok = False
-            if isinstance(out, list) and out:
+            if isinstance(out, dict):
+                errors[out.get("error", "unknown")] += 1
+            elif isinstance(out, list) and out:
                 draft = DraftComparison(**out[0])
                 label = ei_label(draft)
                 issues = verify(draft, abstracts[item["pmcid"]])
@@ -266,14 +294,21 @@ def main() -> None:
             if ok:
                 verified.append((item["label"], label))
                 unsafe += label is not None and label != item["label"]
-        report["model"] = {
-            "model": args.model_name,
-            "effort": args.effort,
+        report["drafters"][drafter.name] = {
+            "local": args.backend == "ollama"
+            or bool(
+                args.base_url and re.match(r"https?://(localhost|127\.0\.0\.1)", args.base_url)
+            ),
             "all_drafts": score(pairs),
             "verified_drafts": score(verified),
             "verification_pass_rate": round(len(verified) / max(1, len(sample)), 4),
             "wrong_but_verified": unsafe,
             "verification_problems": dict(problems.most_common()),
+            "errors": dict(errors),
+            "median_seconds_per_item_this_run": round(sorted(seconds)[len(seconds) // 2], 1)
+            if seconds
+            else None,
+            "workers": args.workers,
         }
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))

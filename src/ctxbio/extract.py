@@ -1,6 +1,8 @@
 """Model-drafted claims from abstracts, verified against the source text.
 
-A model reads an abstract and drafts one record per reported comparison. It
+A model reads an abstract and drafts one record per reported comparison. The
+model is pluggable (see ``ctxbio.drafters``): a local open-weights model through
+Ollama by default, or any OpenAI-compatible server, or Claude. It
 copies numbers and a supporting quote exactly as written. It never calculates.
 Code then checks every draft:
 
@@ -24,14 +26,15 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
+if TYPE_CHECKING:
+    from .drafters import Drafter
+
 from .schema import Claim, Population, Record
 from .stats import from_ci
-
-DEFAULT_MODEL = "claude-opus-5-5"
 
 SYSTEM = """You extract structured trial evidence from a biomedical abstract for researchers.
 Report only what the abstract states. Never infer, compute, convert or round.
@@ -48,6 +51,7 @@ that the abstract reports a result for, return one entry:
   includes the null; otherwise "not reported".
 - outcome_change describes the outcome in the intervention group relative to the
   comparator: "increased", "decreased" or "no difference". It is not about benefit.
+  Use "no difference" whenever the result is not significant.
 - inference: "causal" for randomized comparisons, "association" for observational ones,
   "descriptive" otherwise.
 - limitations: only limitations the abstract itself states.
@@ -176,11 +180,6 @@ def verify(draft: DraftComparison, source: str) -> list[str]:
                 up = draft.point_estimate > null
                 if up != (draft.outcome_change == "increased"):
                     problems.append("outcome_change contradicts the point estimate")
-    if draft.significance == "not significant" and draft.outcome_change in (
-        "increased",
-        "decreased",
-    ):
-        problems.append("a non-significant result cannot have a direction")
     if draft.age_low is not None and draft.age_high is not None and draft.age_low > draft.age_high:
         problems.append("age range is not ordered")
     return problems
@@ -254,36 +253,25 @@ def draft_comparisons(
     abstract: str,
     *,
     focus: dict[str, str] | None = None,
+    drafter: Drafter | None = None,
     client: Any = None,
-    model: str = DEFAULT_MODEL,
-    effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium",
 ) -> list[DraftComparison]:
-    """Ask the model for comparisons. Needs ``pip install "ctxbio[extract]"`` and credentials."""
-    if client is None:
-        import anthropic
+    """Draft comparisons with any backend. The default is a local Ollama model.
 
-        client = anthropic.Anthropic()
-    task = "Abstract:\n<abstract>\n" + abstract + "\n</abstract>"
-    if focus:
-        task += "\nFocus on this comparison only:\n" + "\n".join(
-            f"{k}: {v}" for k, v in focus.items() if v
-        )
-    response = client.beta.messages.parse(
-        model=model,
-        max_tokens=16000,
-        system=SYSTEM,
-        messages=[{"role": "user", "content": task}],
-        output_format=DraftSet,
-        output_config={"effort": effort},
-        # Opus 5.5 screens biomedical text. Route a policy decline to a fallback model.
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-    )
-    if response.stop_reason == "refusal" or response.parsed_output is None:
-        raise ExtractionRefused(
-            str(getattr(response, "stop_details", None) or response.stop_reason)
-        )
-    return list(response.parsed_output.comparisons)
+    ``client`` is kept for 0.4.0 callers: passing an Anthropic client selects
+    the Claude backend.
+    """
+    return _resolve(drafter, client).draft(abstract, focus)
+
+
+def _resolve(drafter: Drafter | None, client: Any) -> Drafter:
+    from .drafters import ClaudeDrafter, OllamaDrafter
+
+    if drafter is not None:
+        return drafter
+    if client is not None:
+        return ClaudeDrafter(client=client)
+    return OllamaDrafter()
 
 
 def draft_claims(
@@ -293,17 +281,17 @@ def draft_claims(
     pubmed_id: int | None = None,
     claim_prefix: str | None = None,
     focus: dict[str, str] | None = None,
+    drafter: Drafter | None = None,
     client: Any = None,
-    model: str = DEFAULT_MODEL,
-    effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium",
     comparisons: list[DraftComparison] | None = None,
 ) -> list[Draft]:
     """Draft and verify claims for one abstract. Pass ``comparisons`` to verify saved output."""
-    found = (
-        comparisons
-        if comparisons is not None
-        else draft_comparisons(abstract, focus=focus, client=client, model=model, effort=effort)
-    )
+    backend: Drafter | None = None
+    if comparisons is None:
+        backend = _resolve(drafter, client)
+        found = backend.draft(abstract, focus)
+    else:
+        found = comparisons
     prefix = claim_prefix or re.sub(r"[^a-z0-9]+", "-", source_id.casefold()).strip("-")
     drafts = []
     for number, comparison in enumerate(found, start=1):
@@ -325,7 +313,7 @@ def draft_claims(
                 comparison=comparison.model_dump(),
                 problems=tuple(problems),
                 claim=claim,
-                model=model,
+                model=backend.name if backend else "saved",
             )
         )
     return drafts

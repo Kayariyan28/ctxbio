@@ -22,3 +22,6 @@ studies.rda
 studies.csv
 real-offline.json
 europe-pmc-rct-*.json
+
+# Local benchmark datasets and caches
+.data/

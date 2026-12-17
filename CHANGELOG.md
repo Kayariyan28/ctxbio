@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0 · 2026-12-17
+
+- **Local open-weights drafting by default.** New `ctxbio.drafters` module with a
+  `Drafter` interface. `OllamaDrafter` (default) runs a local model through Ollama
+  with schema-constrained output, so abstracts never leave the machine.
+  `OpenAICompatibleDrafter` covers llama.cpp `llama-server`, LM Studio, vLLM and
+  any hosted OpenAI-compatible API (key read from a named environment variable).
+  `ClaudeDrafter` keeps the 0.4.0 behaviour and is optional. Local and
+  OpenAI-compatible drafting need no new dependencies.
+- `ctxbio extract` takes `--backend ollama|openai|claude`, `--model`, `--base-url`
+  and `--api-key-env`. The default is now the local backend.
+- New extra `ctxbio[claude]`. `ctxbio[extract]` remains as an alias.
+- `draft_claims(..., drafter=...)` and `draft_comparisons(..., drafter=...)`.
+  Passing `client=` still selects Claude. `Draft.model` names the backend.
+- Removed a verifier rule that rejected correct drafts: a non-significant result
+  with a numerical direction is valid and becomes `result_direction="null"`. The
+  prompt now asks for "no difference" in that case.
+- The extraction benchmark takes `--backend`, `--model-name`, `--base-url`,
+  `--api-key-env` and `--workers`, and keeps results for every backend it has run.
+- Benchmarked with no account and no cost: local `qwen3:4b` labelled 80.7% of
+  529 double-annotated trial results correctly (macro-F1 0.805), against 42.7% for
+  keyword rules. The verifier rejected all 138 drafts that contained numbers not
+  printed in the abstract. It does not detect misread directions, so drafts stay
+  unreviewed. See the [extraction benchmark](benchmarks/extraction/README.md).
+
 ## 0.4.0 · 2026-12-16
 
 This release addresses the five adoption limits listed in the
